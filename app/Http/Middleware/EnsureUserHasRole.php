@@ -11,7 +11,7 @@ class EnsureUserHasRole
     public function handle(Request $request, Closure $next, string ...$roles): Response
     {
         $user = $request->user();
-        if (! $user || ! $user->is_active) {
+        if (! $user || $user->trashed() || ! $user->is_active) {
             abort(403);
         }
 

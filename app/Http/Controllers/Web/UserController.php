@@ -37,6 +37,7 @@ class UserController extends Controller
             }))
             ->when($role, fn ($q) => $q->where('role', $role))
             ->when($departmentId, fn ($q) => $q->where('department_id', $departmentId))
+            ->when($status === 'deleted', fn ($q) => $q->onlyTrashed())
             ->when($status === 'active', fn ($q) => $q->where('is_active', true))
             ->when($status === 'inactive', fn ($q) => $q->where('is_active', false))
             ->orderBy('id')
@@ -55,6 +56,7 @@ class UserController extends Controller
                     ? 'All houses'
                     : ($u->houses->isEmpty() ? 'None' : $u->houses->pluck('name')->join(', ')),
                 'is_active' => $u->is_active,
+                'is_deleted' => $u->trashed(),
             ]);
 
         return Inertia::render('Admin/Users', [
@@ -164,6 +166,11 @@ class UserController extends Controller
 
         $before = ['role' => $user->role->value, 'is_active' => $user->is_active];
         $role = UserRole::from($validated['role']);
+        $nextActive = (bool) ($validated['is_active'] ?? true);
+
+        if ($this->isSelf($request, $user) && ! $nextActive) {
+            return back()->with('error', 'You cannot deactivate your own account.');
+        }
 
         $user->update([
             'name' => $validated['name'],
@@ -173,7 +180,7 @@ class UserController extends Controller
             'role' => $role,
             'platform' => $role->defaultPlatform(),
             'department_id' => $role->isTeamLeader() ? ($validated['department_id'] ?? null) : null,
-            'is_active' => (bool) ($validated['is_active'] ?? true),
+            'is_active' => $nextActive,
         ]);
 
         $user->houses()->sync($validated['house_ids'] ?? []);
@@ -197,6 +204,101 @@ class UserController extends Controller
         return redirect()->route('people.users.index')->with('success', "User {$user->name} updated.");
     }
 
+    public function toggleStatus(Request $request, User $user, AuditLogger $audit, PermissionService $permissions): RedirectResponse
+    {
+        $validated = $request->validate([
+            'is_active' => ['nullable', 'boolean'],
+        ]);
+
+        $nextActive = array_key_exists('is_active', $validated) && $validated['is_active'] !== null
+            ? (bool) $validated['is_active']
+            : ! $user->is_active;
+
+        if ($this->isSelf($request, $user) && ! $nextActive) {
+            return back()->with('error', 'You cannot deactivate your own account.');
+        }
+
+        $before = ['is_active' => $user->is_active];
+
+        DB::transaction(function () use ($user, $nextActive, $before, $request, $audit, $permissions): void {
+            $user->update(['is_active' => $nextActive]);
+
+            if (! $nextActive) {
+                $this->revokeActiveSessionsAndTokens($user);
+            }
+
+            $permissions->invalidateRbacCache();
+
+            $audit->log(
+                actor: $request->user(),
+                action: $nextActive ? 'activated_user' : 'deactivated_user',
+                recordType: 'user',
+                recordId: $user->id,
+                recordLabel: $user->login_id,
+                summary: sprintf('%s %s user %s', $request->user()->name, $nextActive ? 'activated' : 'deactivated', $user->name),
+                beforeValues: $before,
+                afterValues: ['is_active' => $nextActive],
+            );
+        });
+
+        $verb = $nextActive ? 'activated' : 'deactivated';
+
+        return back()->with('success', "User {$user->name} {$verb}.");
+    }
+
+    public function destroy(Request $request, User $user, AuditLogger $audit, PermissionService $permissions): RedirectResponse
+    {
+        if ($this->isSelf($request, $user)) {
+            return back()->with('error', 'You cannot delete your own account.');
+        }
+
+        DB::transaction(function () use ($user, $request, $audit, $permissions): void {
+            $before = ['is_active' => $user->is_active, 'deleted_at' => null];
+            $this->revokeActiveSessionsAndTokens($user);
+            $user->delete();
+            $permissions->invalidateRbacCache();
+
+            $audit->log(
+                actor: $request->user(),
+                action: 'deleted_user',
+                recordType: 'user',
+                recordId: $user->id,
+                recordLabel: $user->login_id,
+                summary: sprintf('%s soft-deleted user %s', $request->user()->name, $user->name),
+                beforeValues: $before,
+                afterValues: ['deleted_at' => $user->deleted_at?->toIso8601String()],
+            );
+        });
+
+        return back()->with('success', "User {$user->name} moved to deleted users.");
+    }
+
+    public function restore(Request $request, User $user, AuditLogger $audit, PermissionService $permissions): RedirectResponse
+    {
+        if (! $user->trashed()) {
+            return back()->with('success', "User {$user->name} is already active.");
+        }
+
+        DB::transaction(function () use ($user, $request, $audit, $permissions): void {
+            $deletedAt = $user->deleted_at?->toIso8601String();
+            $user->restore();
+            $permissions->invalidateRbacCache();
+
+            $audit->log(
+                actor: $request->user(),
+                action: 'restored_user',
+                recordType: 'user',
+                recordId: $user->id,
+                recordLabel: $user->login_id,
+                summary: sprintf('%s restored user %s', $request->user()->name, $user->name),
+                beforeValues: ['deleted_at' => $deletedAt],
+                afterValues: ['deleted_at' => null, 'is_active' => $user->is_active],
+            );
+        });
+
+        return back()->with('success', "User {$user->name} restored.");
+    }
+
     public function resetPassword(Request $request, User $user, AuditLogger $audit): RedirectResponse
     {
         $validated = $request->validate([
@@ -216,6 +318,11 @@ class UserController extends Controller
         );
 
         return back()->with('success', "Password reset for {$user->name}.");
+    }
+
+    private function isSelf(Request $request, User $targetUser): bool
+    {
+        return (int) $request->user()?->id === (int) $targetUser->id;
     }
 
     private function revokeActiveSessionsAndTokens(User $user): void
