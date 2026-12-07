@@ -1,0 +1,133 @@
+<?php
+
+namespace App\Http\Controllers\Web;
+
+use App\Http\Controllers\Controller;
+use App\Models\DeliveryPerson;
+use App\Models\House;
+use App\Models\Transfer;
+use App\Rules\PhoneNumber;
+use App\Services\Audit\AuditLogger;
+use App\Services\Cache\StockDeskCacheService;
+use App\Support\SqlSearch;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class DeliveryPersonController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        $search = trim((string) $request->query('search', ''));
+        $status = $request->query('status');
+
+        $people = DeliveryPerson::query()
+            ->with([
+                'houses:id,name,code',
+                'transfers' => fn ($q) => $q->with(['fromHouse:id,name', 'toHouse:id,name', 'client:id,name'])->latest('dispatched_at')->limit(5),
+            ])
+            ->when($search !== '', fn ($q) => $q->where(function ($sub) use ($search) {
+                SqlSearch::applyLike($sub, 'name', $search);
+                SqlSearch::applyOrLike($sub, 'phone', $search);
+            }))
+            ->when($status === 'active', fn ($q) => $q->where('is_active', true))
+            ->when($status === 'inactive', fn ($q) => $q->where('is_active', false))
+            ->orderBy('name')
+            ->paginate(15)
+            ->withQueryString()
+            ->through(fn (DeliveryPerson $p) => [
+                'id' => $p->id,
+                'name' => $p->name,
+                'phone' => $p->phone,
+                'vehicle_number' => $p->vehicle_number,
+                'is_active' => $p->is_active,
+                'house_ids' => $p->houses->pluck('id')->values()->all(),
+                'houses_label' => $p->houses->pluck('name')->join(', '),
+                'recent_deliveries' => $p->transfers->map(fn (Transfer $t) => [
+                    'id' => $t->id,
+                    'date_label' => $t->dispatched_at?->format('d M'),
+                    'memo_number' => $t->memo_number,
+                    'route_label' => $t->client
+                        ? "{$t->fromHouse?->name} to {$t->client->name}"
+                        : "{$t->fromHouse?->name} to {$t->toHouse?->name}",
+                    'weight' => round((float) $t->weight, 1),
+                ])->values()->all(),
+            ]);
+
+        return Inertia::render('Masters/DeliveryPersons', [
+            'deliveryPersons' => $people,
+            'houses' => House::query()->orderBy('id')->get(['id', 'name']),
+            'filters' => [
+                'search' => $search,
+                'status' => $status,
+            ],
+        ]);
+    }
+
+    public function store(Request $request, AuditLogger $audit, StockDeskCacheService $cache): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'phone' => ['nullable', 'string', new PhoneNumber()],
+            'vehicle_number' => ['nullable', 'string', 'max:48'],
+            'house_ids' => ['array'],
+            'house_ids.*' => ['integer', 'exists:houses,id'],
+            'is_active' => ['boolean'],
+        ]);
+
+        $person = DeliveryPerson::query()->create([
+            'name' => $validated['name'],
+            'phone' => $validated['phone'] ?? null,
+            'vehicle_number' => $validated['vehicle_number'] ?? null,
+            'is_active' => (bool) ($validated['is_active'] ?? true),
+        ]);
+        $person->houses()->sync($validated['house_ids'] ?? []);
+
+        $audit->log(
+            actor: $request->user(),
+            action: 'created_delivery_person',
+            recordType: 'delivery_person',
+            recordId: $person->id,
+            recordLabel: $person->name,
+            summary: sprintf('%s added delivery person %s', $request->user()->name, $person->name),
+        );
+
+        $cache->invalidate('masters');
+
+        return back()->with('success', "{$person->name} saved.");
+    }
+
+    public function update(Request $request, DeliveryPerson $deliveryPerson, AuditLogger $audit, StockDeskCacheService $cache): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'phone' => ['nullable', 'string', new PhoneNumber()],
+            'vehicle_number' => ['nullable', 'string', 'max:48'],
+            'house_ids' => ['array'],
+            'house_ids.*' => ['integer', 'exists:houses,id'],
+            'is_active' => ['boolean'],
+        ]);
+
+        $deliveryPerson->update([
+            'name' => $validated['name'],
+            'phone' => $validated['phone'] ?? null,
+            'vehicle_number' => $validated['vehicle_number'] ?? null,
+            'is_active' => (bool) ($validated['is_active'] ?? true),
+        ]);
+        $deliveryPerson->houses()->sync($validated['house_ids'] ?? []);
+
+        $audit->log(
+            actor: $request->user(),
+            action: 'updated_delivery_person',
+            recordType: 'delivery_person',
+            recordId: $deliveryPerson->id,
+            recordLabel: $deliveryPerson->name,
+            summary: sprintf('%s updated delivery person %s', $request->user()->name, $deliveryPerson->name),
+        );
+
+        $cache->invalidate('masters');
+
+        return back()->with('success', "{$deliveryPerson->name} updated.");
+    }
+}

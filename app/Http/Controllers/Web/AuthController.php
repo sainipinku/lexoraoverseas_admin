@@ -1,0 +1,103 @@
+<?php
+
+namespace App\Http\Controllers\Web;
+
+use App\Enums\UserRole;
+use App\Http\Controllers\Controller;
+use App\Models\User;
+use App\Services\Audit\AuditLogger;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class AuthController extends Controller
+{
+    public function showLogin(Request $request): Response|RedirectResponse
+    {
+        if ($request->user()) {
+            return $this->redirectAfterLogin($request->user());
+        }
+
+        return Inertia::render('Auth/Login');
+    }
+
+    public function login(Request $request, AuditLogger $audit): RedirectResponse
+    {
+        $credentials = $request->validate([
+            'login_id' => ['required', 'string', 'max:64'],
+            'password' => ['required', 'string'],
+        ]);
+
+        /** @var User|null $user */
+        $user = User::query()->where('login_id', trim($credentials['login_id']))->first();
+
+        if (! $user || ! Hash::check($credentials['password'], $user->password)) {
+            throw ValidationException::withMessages([
+                'login_id' => 'Invalid login ID or password.',
+            ]);
+        }
+
+        if (! $user->is_active) {
+            throw ValidationException::withMessages([
+                'login_id' => 'This account is inactive. Contact your SuperAdmin.',
+            ]);
+        }
+
+        if (! $user->isWebUser()) {
+            throw ValidationException::withMessages([
+                'login_id' => 'Team Leaders: please use the mobile app.',
+            ]);
+        }
+
+        Auth::login($user);
+        $request->session()->regenerate();
+
+        $audit->log(
+            actor: $user,
+            action: 'web_login',
+            recordType: 'user',
+            recordId: $user->id,
+            recordLabel: $user->login_id,
+            summary: sprintf('%s signed in to Lexora Overseas', $user->name),
+        );
+
+        return $this->redirectAfterLogin($user);
+    }
+
+    public function logout(Request $request): RedirectResponse
+    {
+        Auth::guard('web')->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return redirect()->route('login');
+    }
+
+    public function selectHouse(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'house_id' => ['nullable', 'integer', 'exists:houses,id'],
+        ]);
+
+        if (empty($validated['house_id'])) {
+            $request->session()->forget('selected_house_id');
+        } else {
+            $request->session()->put('selected_house_id', (int) $validated['house_id']);
+        }
+
+        return back();
+    }
+
+    private function redirectAfterLogin(User $user): RedirectResponse
+    {
+        if ($user->role === UserRole::SuperAdmin) {
+            return redirect()->route('home');
+        }
+
+        return redirect()->route('approvals.index');
+    }
+}

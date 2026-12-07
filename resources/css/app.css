@@ -1,0 +1,148 @@
+@import 'tailwindcss';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../storage/framework/views/*.php';
+@source '../js/**/*.jsx';
+
+@theme {
+    --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+    --sd-forest: #143a2e;
+    --sd-forest-deep: #0e2c23;
+    --sd-canvas: #f7f4ee;
+    --sd-saffron: #f9af17;
+    --sd-emerald: #44cf8b;
+    --sd-emerald-text: #168351;
+    --sd-crimson: #e12d4b;
+    --sd-ink: #111916;
+    --sd-muted: #4b5e56;
+}
+
+body {
+    font-family: var(--font-sans);
+    background-color: var(--sd-canvas);
+    color: var(--sd-ink);
+}
+
+@layer components {
+    .sd-card {
+        background: #ffffff;
+        border: 2px solid var(--sd-ink);
+        border-radius: 16px;
+        box-shadow: 0 4px 0 var(--sd-ink);
+    }
+
+    .sd-card-sm {
+        background: #ffffff;
+        border: 2px solid var(--sd-ink);
+        border-radius: 14px;
+        box-shadow: 0 3px 0 var(--sd-ink);
+    }
+
+    .sd-card-lift {
+        transition: transform 160ms ease, box-shadow 160ms ease;
+    }
+
+    .sd-card-lift:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 0 var(--sd-ink);
+    }
+
+    .sd-btn {
+        border: 2px solid var(--sd-ink);
+        border-radius: 9999px;
+        box-shadow: 0 3px 0 var(--sd-ink);
+        font-weight: 700;
+        letter-spacing: 0.03em;
+        transition: transform 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
+        cursor: pointer;
+    }
+
+    .sd-btn:hover:not(:disabled) {
+        transform: translateY(-1px);
+        box-shadow: 0 4px 0 var(--sd-ink);
+    }
+
+    .sd-btn:active:not(:disabled) {
+        transform: translateY(2px);
+        box-shadow: 0 1px 0 var(--sd-ink);
+    }
+
+    .sd-btn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+    }
+
+    .sd-role-card {
+        cursor: pointer;
+        transition: transform 160ms ease, box-shadow 160ms ease, background-color 200ms ease, border-color 200ms ease, color 200ms ease;
+    }
+
+    .sd-role-card:hover:not(.sd-role-card-active) {
+        background-color: #fffdf7;
+        border-color: var(--sd-forest);
+    }
+
+    .sd-role-card:active {
+        transform: translateY(1px);
+        box-shadow: 0 2px 0 var(--sd-ink);
+    }
+
+    .sd-role-card-active {
+        background: var(--sd-forest);
+        color: #ffffff;
+        border: 2.5px solid var(--sd-saffron);
+        animation: sdRoleBorderBlink 1.5s ease-in-out infinite;
+    }
+}
+
+@keyframes sdTitleRise {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes sdWiggle {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-4px); }
+    75% { transform: translateX(4px); }
+}
+
+@keyframes sdRoleBorderBlink {
+    0%, 100% {
+        border-color: var(--sd-saffron);
+        box-shadow: 0 4px 0 var(--sd-ink), 0 0 0 3px rgba(249, 175, 23, 0.55);
+    }
+    50% {
+        border-color: var(--sd-emerald);
+        box-shadow: 0 4px 0 var(--sd-ink), 0 0 0 6px rgba(68, 207, 139, 0.32);
+    }
+}
+
+.sd-title-rise {
+    animation: sdTitleRise 240ms ease-out both;
+}
+
+.sd-wiggle {
+    animation: sdWiggle 280ms ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sd-title-rise,
+    .sd-wiggle,
+    .sd-role-card,
+    .sd-role-card-active,
+    .sd-card-lift,
+    .sd-btn {
+        animation: none !important;
+        transition: none !important;
+    }
+}

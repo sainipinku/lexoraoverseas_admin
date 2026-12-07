@@ -1,0 +1,226 @@
+<?php
+
+namespace App\Http\Controllers\Web;
+
+use App\Enums\UserRole;
+use App\Http\Controllers\Controller;
+use App\Models\Department;
+use App\Models\House;
+use App\Models\User;
+use App\Rules\PhoneNumber;
+use App\Services\Audit\AuditLogger;
+use App\Services\Auth\PermissionService;
+use App\Support\SqlSearch;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Password;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class UserController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        $search = trim((string) $request->query('search', ''));
+        $role = $request->query('role');
+        $departmentId = $request->query('department_id');
+        $status = $request->query('status');
+
+        $users = User::query()
+            ->with(['department:id,name', 'houses:id,name'])
+            ->when($search !== '', fn ($q) => $q->where(function ($sub) use ($search) {
+                SqlSearch::applyLike($sub, 'name', $search);
+                SqlSearch::applyOrLike($sub, 'login_id', $search);
+            }))
+            ->when($role, fn ($q) => $q->where('role', $role))
+            ->when($departmentId, fn ($q) => $q->where('department_id', $departmentId))
+            ->when($status === 'active', fn ($q) => $q->where('is_active', true))
+            ->when($status === 'inactive', fn ($q) => $q->where('is_active', false))
+            ->orderBy('id')
+            ->paginate(15)
+            ->withQueryString()
+            ->through(fn (User $u) => [
+                'id' => $u->id,
+                'name' => $u->name,
+                'login_id' => $u->login_id,
+                'phone' => $u->phone,
+                'role' => $u->role->value,
+                'role_label' => $u->role->label(),
+                'platform_label' => $u->platform->label(),
+                'department_name' => $u->department?->name ?? 'All',
+                'houses_label' => $u->role->isWebRole()
+                    ? 'All houses'
+                    : ($u->houses->isEmpty() ? 'None' : $u->houses->pluck('name')->join(', ')),
+                'is_active' => $u->is_active,
+            ]);
+
+        return Inertia::render('Admin/Users', [
+            'users' => $users,
+            'filters' => [
+                'search' => $search,
+                'role' => $role,
+                'department_id' => $departmentId ? (int) $departmentId : null,
+                'status' => $status,
+            ],
+            'departments' => Department::query()->orderBy('id')->get(['id', 'name']),
+            'roles' => array_map(fn (UserRole $r) => ['value' => $r->value, 'label' => $r->label()], UserRole::cases()),
+        ]);
+    }
+
+    public function create(): Response
+    {
+        return Inertia::render('Admin/EditUser', [
+            'editUser' => null,
+            'departments' => Department::query()->orderBy('id')->get(['id', 'name', 'code']),
+            'houses' => House::query()->where('is_active', true)->orderBy('id')->get(['id', 'name', 'code']),
+        ]);
+    }
+
+    public function edit(User $user): Response
+    {
+        $user->load('houses:id,name');
+
+        return Inertia::render('Admin/EditUser', [
+            'editUser' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'phone' => $user->phone,
+                'email' => $user->email,
+                'login_id' => $user->login_id,
+                'role' => $user->role->value,
+                'department_id' => $user->department_id,
+                'house_ids' => $user->houses->pluck('id')->values()->all(),
+                'is_active' => $user->is_active,
+            ],
+            'departments' => Department::query()->orderBy('id')->get(['id', 'name', 'code']),
+            'houses' => House::query()->where('is_active', true)->orderBy('id')->get(['id', 'name', 'code']),
+        ]);
+    }
+
+    public function store(Request $request, AuditLogger $audit, PermissionService $permissions): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'phone' => ['nullable', 'string', new PhoneNumber()],
+            'email' => ['nullable', 'email', 'unique:users,email'],
+            'login_id' => ['required', 'string', 'max:64', 'unique:users,login_id'],
+            'password' => ['required', 'string', Password::min(8)],
+            'role' => ['required', Rule::enum(UserRole::class)],
+            'department_id' => ['nullable', 'integer', 'exists:departments,id'],
+            'house_ids' => ['array'],
+            'house_ids.*' => ['integer', 'exists:houses,id'],
+            'is_active' => ['boolean'],
+        ]);
+
+        $role = UserRole::from($validated['role']);
+        $user = User::query()->create([
+            'name' => $validated['name'],
+            'phone' => $validated['phone'] ?? null,
+            'email' => $validated['email'] ?? null,
+            'login_id' => trim($validated['login_id']),
+            'password' => Hash::make($validated['password']),
+            'role' => $role,
+            'platform' => $role->defaultPlatform(),
+            'department_id' => $role->isTeamLeader() ? ($validated['department_id'] ?? null) : null,
+            'is_active' => (bool) ($validated['is_active'] ?? true),
+        ]);
+
+        $user->houses()->sync($validated['house_ids'] ?? []);
+        $permissions->invalidateRbacCache();
+
+        if (! $user->is_active) {
+            $this->revokeActiveSessionsAndTokens($user);
+        }
+
+        $audit->log(
+            actor: $request->user(),
+            action: 'created_user',
+            recordType: 'user',
+            recordId: $user->id,
+            recordLabel: $user->login_id,
+            summary: sprintf('%s created user %s (%s)', $request->user()->name, $user->name, $role->label()),
+            afterValues: ['role' => $role->value, 'platform' => $user->platform->value],
+        );
+
+        return redirect()->route('people.users.index')->with('success', "User {$user->name} created.");
+    }
+
+    public function update(Request $request, User $user, AuditLogger $audit, PermissionService $permissions): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'phone' => ['nullable', 'string', new PhoneNumber()],
+            'email' => ['nullable', 'email', Rule::unique('users', 'email')->ignore($user->id)],
+            'login_id' => ['required', 'string', 'max:64', Rule::unique('users', 'login_id')->ignore($user->id)],
+            'role' => ['required', Rule::enum(UserRole::class)],
+            'department_id' => ['nullable', 'integer', 'exists:departments,id'],
+            'house_ids' => ['array'],
+            'house_ids.*' => ['integer', 'exists:houses,id'],
+            'is_active' => ['boolean'],
+        ]);
+
+        $before = ['role' => $user->role->value, 'is_active' => $user->is_active];
+        $role = UserRole::from($validated['role']);
+
+        $user->update([
+            'name' => $validated['name'],
+            'phone' => $validated['phone'] ?? null,
+            'email' => $validated['email'] ?? null,
+            'login_id' => trim($validated['login_id']),
+            'role' => $role,
+            'platform' => $role->defaultPlatform(),
+            'department_id' => $role->isTeamLeader() ? ($validated['department_id'] ?? null) : null,
+            'is_active' => (bool) ($validated['is_active'] ?? true),
+        ]);
+
+        $user->houses()->sync($validated['house_ids'] ?? []);
+        $permissions->invalidateRbacCache();
+
+        if (! $user->is_active) {
+            $this->revokeActiveSessionsAndTokens($user);
+        }
+
+        $audit->log(
+            actor: $request->user(),
+            action: 'updated_user',
+            recordType: 'user',
+            recordId: $user->id,
+            recordLabel: $user->login_id,
+            summary: sprintf('%s updated user %s', $request->user()->name, $user->name),
+            beforeValues: $before,
+            afterValues: ['role' => $role->value, 'is_active' => $user->is_active],
+        );
+
+        return redirect()->route('people.users.index')->with('success', "User {$user->name} updated.");
+    }
+
+    public function resetPassword(Request $request, User $user, AuditLogger $audit): RedirectResponse
+    {
+        $validated = $request->validate([
+            'password' => ['required', 'string', Password::min(8)],
+        ]);
+
+        $user->update(['password' => Hash::make($validated['password'])]);
+        $this->revokeActiveSessionsAndTokens($user);
+
+        $audit->log(
+            actor: $request->user(),
+            action: 'reset_user_password',
+            recordType: 'user',
+            recordId: $user->id,
+            recordLabel: $user->login_id,
+            summary: sprintf('%s reset password for %s', $request->user()->name, $user->name),
+        );
+
+        return back()->with('success', "Password reset for {$user->name}.");
+    }
+
+    private function revokeActiveSessionsAndTokens(User $user): void
+    {
+        $user->tokens()->delete();
+        DB::table('sessions')->where('user_id', $user->id)->delete();
+    }
+}

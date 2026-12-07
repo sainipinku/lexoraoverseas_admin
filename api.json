@@ -1,0 +1,70 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Lexora Overseas — Milestone 1 Bottom-Floor TL API",
+    "version": "1.0.0",
+    "description": "Sanctum-authenticated API for Bottom-Floor Team Leaders (receipts, Bluetooth scale weighing & slips, mix batches, transfers in transit, house receipt confirmation)."
+  },
+  "servers": [
+    {
+      "url": "/api/v1",
+      "description": "Version 1 API"
+    }
+  ],
+  "paths": {
+    "/auth/login": {
+      "post": {
+        "summary": "TL Mobile Login",
+        "description": "Authenticates a Team Leader (mobile platform) and returns a Sanctum Bearer token plus linked houses and department."
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "summary": "Revoke Current Token"
+      }
+    },
+    "/tl/bootstrap": {
+      "get": {
+        "summary": "Fetch TL Home Context",
+        "description": "Returns assigned houses, products/variants/colours, suppliers/clients, delivery persons, and pending transfers to confirm."
+      }
+    },
+    "/tl/receipts": {
+      "get": {
+        "summary": "List TL House Receipts"
+      },
+      "post": {
+        "summary": "Create Receipt with Weighed Slips",
+        "description": "Idempotent endpoint creating a receipt and initial weighed slips (gross, tare, net, QR payload)."
+      }
+    },
+    "/tl/slips/scan/{slipNumber}": {
+      "get": {
+        "summary": "Lookup Slip by Slip Number or QR"
+      }
+    },
+    "/tl/mix-batches": {
+      "get": {
+        "summary": "List Mix Batches for TL Houses"
+      },
+      "post": {
+        "summary": "Create Mix Batch from Approved Slips",
+        "description": "Consumes available approved slip weights inside a locked transaction, computes wastage, and appends Out ledger rows."
+      }
+    },
+    "/tl/transfers": {
+      "get": {
+        "summary": "List Outbound and Inbound Transfers for TL Houses"
+      },
+      "post": {
+        "summary": "Create House Transfer or Client Sale Memo"
+      }
+    },
+    "/tl/transfers/{transfer}/confirm": {
+      "post": {
+        "summary": "Confirm Inbound House Transfer",
+        "description": "Destination House TL confirms receipt of an in-transit transfer, posting Stock In at the destination house."
+      }
+    }
+  }
+}
