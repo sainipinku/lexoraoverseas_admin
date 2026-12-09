@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Audit\AuditLogger;
 use App\Services\Auth\PermissionService;
 use App\Services\Cache\StockDeskCacheService;
+use App\Support\AppMessage;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -26,7 +27,7 @@ class MixBatchService
     {
         $houseId = (int) $data['house_id'];
         if (! $this->permissions->canAccessHouse($actor, $houseId)) {
-            throw new AuthorizationException('You are not assigned to this house.');
+            throw new AuthorizationException(AppMessage::get('tl_api.house_forbidden'));
         }
 
         if (! empty($data['idempotency_key'])) {
@@ -41,12 +42,12 @@ class MixBatchService
 
         $slipsInput = $data['slips'] ?? [];
         if (empty($slipsInput)) {
-            throw new InvalidArgumentException('At least one approved slip is required to create a mix batch.');
+            throw new InvalidArgumentException(AppMessage::get('tl_api.mix_requires_slips'));
         }
 
         $outputWeight = round((float) ($data['output_weight'] ?? 0), 3);
         if ($outputWeight < 0) {
-            throw new InvalidArgumentException('Output weight cannot be negative.');
+            throw new InvalidArgumentException(AppMessage::get('tl_api.mix_negative_output'));
         }
 
         $batch = DB::transaction(function () use ($data, $actor, $houseId, $slipsInput, $outputWeight): MixBatch {
@@ -66,14 +67,14 @@ class MixBatchService
                 /** @var Slip|null $slip */
                 $slip = $lockedSlips->get($slipId);
                 if (! $slip || $slip->house_id !== $houseId) {
-                    throw new InvalidArgumentException("Slip #{$slipId} is not valid for the selected house.");
+                    throw new InvalidArgumentException(AppMessage::get('tl_api.mix_invalid_slip', ['slip' => $slipId]));
                 }
 
                 $weightUsed = round((float) $row['weight_used'], 3);
                 $qtyUsed = (int) ($row['qty_used'] ?? 0);
 
                 if ($weightUsed <= 0) {
-                    throw new InvalidArgumentException('Weight used from each slip must be greater than zero.');
+                    throw new InvalidArgumentException(AppMessage::get('tl_api.mix_zero_weight'));
                 }
 
                 $available = $slip->availableApprovedWeight();
@@ -91,7 +92,7 @@ class MixBatchService
             }
 
             if ($outputWeight > $totalUsed + 0.001) {
-                throw new InvalidArgumentException('Output weight cannot exceed total weight used (wastage cannot be below zero).');
+                throw new InvalidArgumentException(AppMessage::get('tl_api.mix_output_exceeds_used'));
             }
 
             $wastageWeight = round(max(0.0, $totalUsed - $outputWeight), 3);

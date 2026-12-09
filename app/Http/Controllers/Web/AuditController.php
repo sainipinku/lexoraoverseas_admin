@@ -57,7 +57,7 @@ class AuditController extends Controller
                 'search' => $search,
             ],
             'filterOptions' => [
-                'actors' => User::query()->orderBy('name')->get(['id', 'name']),
+                'actors' => User::withTrashed()->orderBy('name')->get(['id', 'name']),
                 'actions' => AuditLog::query()->distinct()->pluck('action')->values()->all(),
                 'recordTypes' => AuditLog::query()->distinct()->pluck('record_type')->values()->all(),
             ],

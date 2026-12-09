@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import { SdSelect } from '@/components/ui/SdComponents';
+import { SdToastStack } from '@/components/ui/SdToastStack';
 import { cn } from '@/lib/utils';
 
 export default function AppShell({ breadcrumb = 'START / HOME', children }) {
@@ -9,7 +10,6 @@ export default function AppShell({ breadcrumb = 'START / HOME', children }) {
   const houses = props?.houses || [];
   const selectedHouseId = props?.selectedHouseId || '';
   const navCounts = props?.navCounts || { pending_slips: 0, in_transit: 0 };
-  const flash = props?.flash || {};
   const isSuperAdmin = user?.role === 'super_admin';
 
   const sections = [
@@ -183,16 +183,7 @@ export default function AppShell({ breadcrumb = 'START / HOME', children }) {
           </div>
         </header>
 
-        {flash.success && (
-          <div className="mb-4 rounded-xl border-2 border-[#111916] bg-[#DCF8E9] px-4 py-2.5 text-sm font-semibold text-[#145335]">
-            {flash.success}
-          </div>
-        )}
-        {flash.error && (
-          <div className="mb-4 rounded-xl border-2 border-[#111916] bg-[#FDE4E8] px-4 py-2.5 text-sm font-semibold text-[#8F1D33]">
-            {flash.error}
-          </div>
-        )}
+        <SdToastStack pageProps={props} />
 
         <main>{children}</main>
       </div>

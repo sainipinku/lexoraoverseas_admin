@@ -47,12 +47,12 @@ class Transfer extends Model
 
     public function fromHouse(): BelongsTo
     {
-        return $this->belongsTo(House::class, 'from_house_id');
+        return $this->belongsTo(House::class, 'from_house_id')->withTrashed();
     }
 
     public function toHouse(): BelongsTo
     {
-        return $this->belongsTo(House::class, 'to_house_id');
+        return $this->belongsTo(House::class, 'to_house_id')->withTrashed();
     }
 
     public function client(): BelongsTo
@@ -82,11 +82,11 @@ class Transfer extends Model
 
     public function creator(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'created_by');
+        return $this->belongsTo(User::class, 'created_by')->withTrashed();
     }
 
     public function confirmer(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'confirmed_by');
+        return $this->belongsTo(User::class, 'confirmed_by')->withTrashed();
     }
 }

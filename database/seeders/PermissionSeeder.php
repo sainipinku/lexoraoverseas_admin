@@ -69,6 +69,13 @@ class PermissionSeeder extends Seeder
                 'is_locked_for_non_super_admin' => false,
                 'sort_order' => 8,
             ],
+            [
+                'key' => PermissionKey::ManageRawStock->value,
+                'label' => PermissionKey::ManageRawStock->label(),
+                'description' => 'Manually add, edit and clear raw stock balances with a Stock History reason.',
+                'is_locked_for_non_super_admin' => false,
+                'sort_order' => 9,
+            ],
         ];
 
         $permissionsByKey = [];
@@ -89,6 +96,7 @@ class PermissionSeeder extends Seeder
                 PermissionKey::ChangePermissions->value => true,
                 PermissionKey::ManageMasters->value => true,
                 PermissionKey::PostLedgerCorrection->value => true,
+                PermissionKey::ManageRawStock->value => true,
             ],
             UserRole::Admin->value => [
                 PermissionKey::ApproveSlips->value => true,
@@ -99,6 +107,7 @@ class PermissionSeeder extends Seeder
                 PermissionKey::ChangePermissions->value => false,
                 PermissionKey::ManageMasters->value => true,
                 PermissionKey::PostLedgerCorrection->value => true,
+                PermissionKey::ManageRawStock->value => true,
             ],
             UserRole::BottomTl->value => [
                 PermissionKey::ApproveSlips->value => false,
@@ -109,6 +118,7 @@ class PermissionSeeder extends Seeder
                 PermissionKey::ChangePermissions->value => false,
                 PermissionKey::ManageMasters->value => false,
                 PermissionKey::PostLedgerCorrection->value => false,
+                PermissionKey::ManageRawStock->value => false,
             ],
             UserRole::TopTl->value => [
                 PermissionKey::ApproveSlips->value => false,
@@ -119,6 +129,7 @@ class PermissionSeeder extends Seeder
                 PermissionKey::ChangePermissions->value => false,
                 PermissionKey::ManageMasters->value => false,
                 PermissionKey::PostLedgerCorrection->value => false,
+                PermissionKey::ManageRawStock->value => false,
             ],
             UserRole::MidTl->value => [
                 PermissionKey::ApproveSlips->value => false,
@@ -129,6 +140,7 @@ class PermissionSeeder extends Seeder
                 PermissionKey::ChangePermissions->value => false,
                 PermissionKey::ManageMasters->value => false,
                 PermissionKey::PostLedgerCorrection->value => false,
+                PermissionKey::ManageRawStock->value => false,
             ],
         ];
 

@@ -1,10 +1,12 @@
 import React, { useRef, useState } from 'react';
-import { Head, useForm } from '@inertiajs/react';
+import { Head, useForm, usePage } from '@inertiajs/react';
 import { GsapTextWrapper, SdButton } from '@/components/ui/SdComponents';
+import { SdToastStack } from '@/components/ui/SdToastStack';
 import { useGsapMotion } from '@/hooks/useGsapMotion';
 
 export default function Login() {
   const pageRef = useRef(null);
+  const pageProps = usePage()?.props;
   const [showPassword, setShowPassword] = useState(false);
   const { data, setData, post, processing, errors } = useForm({
     login_id: '',
@@ -21,6 +23,7 @@ export default function Login() {
   return (
     <>
       <Head title="Sign in" />
+      <SdToastStack pageProps={pageProps} />
       <div ref={pageRef} className="grid min-h-screen lg:grid-cols-12">
         {/* Left Saffron Brand Panel */}
         <div className="flex flex-col justify-between bg-[#F9AF17] p-8 sm:p-12 lg:col-span-5">

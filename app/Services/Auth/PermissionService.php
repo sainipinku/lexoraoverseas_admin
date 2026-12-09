@@ -20,7 +20,7 @@ class PermissionService
 
     public function hasPermission(User $user, PermissionKey|string $permission, ?int $houseId = null): bool
     {
-        if (! $user->is_active) {
+        if ($user->trashed() || ! $user->is_active) {
             return false;
         }
 
@@ -77,7 +77,7 @@ class PermissionService
 
     public function canAccessHouse(User $user, int $houseId): bool
     {
-        if (! $user->is_active) {
+        if ($user->trashed() || ! $user->is_active) {
             return false;
         }
 
@@ -85,7 +85,10 @@ class PermissionService
             return true;
         }
 
-        return $user->houses()->where('houses.id', $houseId)->exists();
+        return $user->houses()
+            ->where('houses.id', $houseId)
+            ->where('houses.is_active', true)
+            ->exists();
     }
 
     /**

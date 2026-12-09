@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\Audit\AuditLogger;
 use App\Services\Auth\PermissionService;
 use App\Services\Cache\StockDeskCacheService;
+use App\Support\AppMessage;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -27,7 +28,7 @@ class TransferService
     {
         $fromHouseId = (int) $data['from_house_id'];
         if (! $this->permissions->canAccessHouse($actor, $fromHouseId)) {
-            throw new AuthorizationException('You are not assigned to the source house.');
+            throw new AuthorizationException(AppMessage::get('tl_api.transfer_forbidden_source'));
         }
 
         if (! empty($data['idempotency_key'])) {
@@ -45,19 +46,19 @@ class TransferService
         $qty = (int) ($data['qty'] ?? 0);
 
         if ($weight <= 0) {
-            throw new InvalidArgumentException('Transfer weight must be greater than zero.');
+            throw new InvalidArgumentException(AppMessage::get('tl_api.transfer_zero_weight'));
         }
 
         if ($type === TransferType::HouseTransfer && empty($data['to_house_id'])) {
-            throw new InvalidArgumentException('Destination house is required for a house transfer.');
+            throw new InvalidArgumentException(AppMessage::get('tl_api.transfer_destination_required'));
         }
 
         if ($type === TransferType::HouseTransfer && (int) $data['to_house_id'] === $fromHouseId) {
-            throw new InvalidArgumentException('Destination house must differ from source house.');
+            throw new InvalidArgumentException(AppMessage::get('tl_api.transfer_same_house'));
         }
 
         if ($type === TransferType::ClientSale && empty($data['client_id'])) {
-            throw new InvalidArgumentException('Client is required for a client sale transfer.');
+            throw new InvalidArgumentException(AppMessage::get('tl_api.transfer_client_required'));
         }
 
         $transfer = DB::transaction(function () use ($data, $actor, $type, $fromHouseId, $weight, $qty): Transfer {
@@ -139,11 +140,11 @@ class TransferService
     public function confirm(Transfer $transfer, User $receiverTl): Transfer
     {
         if ($transfer->transfer_type !== TransferType::HouseTransfer || $transfer->to_house_id === null) {
-            throw new InvalidArgumentException('Only house-to-house transfers require destination receipt confirmation.');
+            throw new InvalidArgumentException(AppMessage::get('tl_api.transfer_confirm_type'));
         }
 
         if (! $this->permissions->canAccessHouse($receiverTl, $transfer->to_house_id)) {
-            throw new AuthorizationException('You are not assigned to the destination house for this transfer.');
+            throw new AuthorizationException(AppMessage::get('tl_api.transfer_forbidden_destination'));
         }
 
         $confirmed = DB::transaction(function () use ($transfer, $receiverTl): Transfer {
@@ -155,7 +156,7 @@ class TransferService
             }
 
             if ($locked->status !== TransferStatus::InTransit) {
-                throw new InvalidArgumentException('Transfer is not currently in transit.');
+                throw new InvalidArgumentException(AppMessage::get('tl_api.transfer_not_in_transit'));
             }
 
             $locked->forceFill([

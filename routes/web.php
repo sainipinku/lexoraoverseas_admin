@@ -38,6 +38,9 @@ Route::middleware(['auth', 'platform:web'])->group(function (): void {
     Route::prefix('stock')->name('stock.')->group(function (): void {
         Route::get('/receipts', [StockController::class, 'receipts'])->name('receipts');
         Route::get('/raw', [StockController::class, 'rawStock'])->name('raw');
+        Route::post('/raw', [StockController::class, 'storeRawStock'])->name('raw.store');
+        Route::put('/raw/adjust', [StockController::class, 'adjustRawStock'])->name('raw.adjust');
+        Route::delete('/raw/clear', [StockController::class, 'clearRawStock'])->name('raw.clear');
         Route::get('/history', [StockController::class, 'history'])->name('history');
         Route::post('/history/correction', [StockController::class, 'storeCorrection'])->name('history.correction');
         Route::get('/mix-batches', [StockController::class, 'mixBatches'])->name('mix-batches');
@@ -82,6 +85,9 @@ Route::middleware(['auth', 'platform:web'])->group(function (): void {
         Route::post('/users', [UserController::class, 'store'])->name('users.store');
         Route::get('/users/{user}/edit', [UserController::class, 'edit'])->name('users.edit');
         Route::put('/users/{user}', [UserController::class, 'update'])->name('users.update');
+        Route::patch('/users/{user}/status', [UserController::class, 'toggleStatus'])->name('users.status');
+        Route::delete('/users/{user}', [UserController::class, 'destroy'])->name('users.destroy');
+        Route::post('/users/{user}/restore', [UserController::class, 'restore'])->withTrashed()->name('users.restore');
         Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword'])->name('users.reset-password');
 
         Route::get('/permissions', [PermissionController::class, 'index'])->name('permissions.index');
@@ -92,10 +98,16 @@ Route::middleware(['auth', 'platform:web'])->group(function (): void {
         Route::get('/houses', [HouseController::class, 'index'])->name('houses.index');
         Route::post('/houses', [HouseController::class, 'store'])->name('houses.store');
         Route::put('/houses/{house}', [HouseController::class, 'update'])->name('houses.update');
+        Route::patch('/houses/{house}/status', [HouseController::class, 'toggleStatus'])->name('houses.status');
+        Route::delete('/houses/{house}', [HouseController::class, 'destroy'])->name('houses.destroy');
+        Route::post('/houses/{house}/restore', [HouseController::class, 'restore'])->withTrashed()->name('houses.restore');
 
         Route::get('/departments', [DepartmentController::class, 'index'])->name('departments.index');
         Route::post('/departments', [DepartmentController::class, 'store'])->name('departments.store');
         Route::put('/departments/{department}', [DepartmentController::class, 'update'])->name('departments.update');
+        Route::patch('/departments/{department}/status', [DepartmentController::class, 'toggleStatus'])->name('departments.status');
+        Route::delete('/departments/{department}', [DepartmentController::class, 'destroy'])->name('departments.destroy');
+        Route::post('/departments/{department}/restore', [DepartmentController::class, 'restore'])->withTrashed()->name('departments.restore');
         Route::put('/tl-links/{user}', [DepartmentController::class, 'updateTlLinks'])->name('tl-links.update');
     });
 

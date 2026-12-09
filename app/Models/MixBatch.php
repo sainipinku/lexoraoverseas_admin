@@ -41,22 +41,22 @@ class MixBatch extends Model
 
     public function house(): BelongsTo
     {
-        return $this->belongsTo(House::class);
+        return $this->belongsTo(House::class)->withTrashed();
     }
 
     public function destinationHouse(): BelongsTo
     {
-        return $this->belongsTo(House::class, 'destination_house_id');
+        return $this->belongsTo(House::class, 'destination_house_id')->withTrashed();
     }
 
     public function targetDepartment(): BelongsTo
     {
-        return $this->belongsTo(Department::class, 'target_department_id');
+        return $this->belongsTo(Department::class, 'target_department_id')->withTrashed();
     }
 
     public function creator(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'created_by');
+        return $this->belongsTo(User::class, 'created_by')->withTrashed();
     }
 
     public function slips(): BelongsToMany

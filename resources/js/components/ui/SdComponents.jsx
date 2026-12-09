@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from '@inertiajs/react';
 import { ChevronDown } from 'lucide-react';
 import { cn, sanitizePhoneInput } from '@/lib/utils';
@@ -196,6 +196,74 @@ export function SdSelect({ className, wrapperClassName, children, ...props }) {
   );
 }
 
+export function SdAlert({
+  tone = 'error',
+  message,
+  resetKey = null,
+  durationMs = 6000,
+  className,
+}) {
+  const [phase, setPhase] = useState(message ? 'visible' : 'closed');
+
+  useEffect(() => {
+    if (!message) {
+      setPhase('closed');
+      return undefined;
+    }
+
+    setPhase('visible');
+
+    if (!durationMs || durationMs <= 0) {
+      return undefined;
+    }
+
+    const closeTimer = setTimeout(() => {
+      setPhase('closing');
+    }, durationMs);
+
+    const removeTimer = setTimeout(() => {
+      setPhase('closed');
+    }, durationMs + 320);
+
+    return () => {
+      clearTimeout(closeTimer);
+      clearTimeout(removeTimer);
+    };
+  }, [message, resetKey, durationMs]);
+
+  if (!message || phase === 'closed') {
+    return null;
+  }
+
+  const tones = {
+    success: 'bg-[#DCF8E9] text-[#145335]',
+    error: 'bg-[#FDE4E8] text-[#8F1D33]',
+  };
+
+  return (
+    <div
+      role="alert"
+      data-alert-phase={phase}
+      className={cn(
+        'mb-4 flex items-center justify-between gap-3 rounded-xl border-2 border-[#111916] px-4 py-2.5 text-sm font-semibold transition-all duration-300 ease-out',
+        tones[tone] || tones.error,
+        phase === 'closing' ? 'pointer-events-none -translate-y-1.5 opacity-0' : 'translate-y-0 opacity-100',
+        className
+      )}
+    >
+      <span>{message}</span>
+      <button
+        type="button"
+        aria-label="Close notice"
+        onClick={() => setPhase('closed')}
+        className="shrink-0 rounded-full border border-[#111916]/30 bg-white/70 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-[#111916] hover:bg-white"
+      >
+        CLOSE
+      </button>
+    </div>
+  );
+}
+
 export function SdToggle({
   checked = false,
   onChange,
@@ -297,3 +365,5 @@ export function SdPagination({ paginator }) {
     </div>
   );
 }
+
+export { SdToastStack } from '@/components/ui/SdToastStack';

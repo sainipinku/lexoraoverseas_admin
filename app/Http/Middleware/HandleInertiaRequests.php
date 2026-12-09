@@ -9,6 +9,7 @@ use App\Models\Slip;
 use App\Models\Transfer;
 use App\Services\Auth\PermissionService;
 use App\Services\Cache\StockDeskCacheService;
+use App\Support\AppNotifier;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -19,6 +20,7 @@ class HandleInertiaRequests extends Middleware
     public function __construct(
         private readonly PermissionService $permissions,
         private readonly StockDeskCacheService $cache,
+        private readonly AppNotifier $notifier,
     ) {}
 
     public function version(Request $request): ?string
@@ -62,6 +64,7 @@ class HandleInertiaRequests extends Middleware
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),
             ],
+            'notifications' => fn () => $this->notifier->extractForInertia($request),
         ];
     }
 }

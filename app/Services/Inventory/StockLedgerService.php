@@ -10,6 +10,7 @@ use App\Models\StockLedgerEntry;
 use App\Models\User;
 use App\Services\Audit\AuditLogger;
 use App\Services\Cache\StockDeskCacheService;
+use App\Support\AppMessage;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -53,30 +54,21 @@ class StockLedgerService
         ): StockLedgerEntry {
             House::query()->whereKey($houseId)->lockForUpdate()->first();
 
-            $currentHouseTotal = (float) StockLedgerEntry::query()
-                ->where('house_id', $houseId)
-                ->sum('weight_delta');
-
-            $roundedDelta = round($weightDelta, 3);
-            $runningBalance = round($currentHouseTotal + $roundedDelta, 3);
-
-            return StockLedgerEntry::query()->create([
-                'house_id' => $houseId,
-                'floor' => $floor,
-                'product_id' => $productId,
-                'product_variant_id' => $variantId,
-                'colour_id' => $colourId,
-                'entry_type' => $type,
-                'qty_delta' => $qtyDelta,
-                'weight_delta' => $roundedDelta,
-                'running_balance_weight' => $runningBalance,
-                'reference_type' => $referenceType,
-                'reference_id' => $referenceId,
-                'reference_code' => $referenceCode,
-                'reason' => $reason,
-                'actor_id' => $actor->id,
-                'occurred_at' => now(),
-            ]);
+            return $this->createLockedEntry(
+                houseId: $houseId,
+                productId: $productId,
+                variantId: $variantId,
+                colourId: $colourId,
+                type: $type,
+                qtyDelta: $qtyDelta,
+                weightDelta: $weightDelta,
+                referenceType: $referenceType,
+                referenceId: $referenceId,
+                referenceCode: $referenceCode,
+                actor: $actor,
+                reason: $reason,
+                floor: $floor,
+            );
         });
 
         $this->cache->invalidateMany(['stock', 'dashboard']);
@@ -96,18 +88,15 @@ class StockLedgerService
         User $actor,
         string $floor = DepartmentCode::BottomFloor->value,
     ): StockLedgerEntry {
-        $trimmedReason = trim($reason);
-        if ($trimmedReason === '') {
-            throw new InvalidArgumentException('A reason is required when posting a stock ledger correction.');
-        }
+        $trimmedReason = $this->requireManualReason($reason);
 
         if (abs($weightDelta) < 0.001 && $qtyDelta === 0) {
-            throw new InvalidArgumentException('Correction must adjust quantity or weight.');
+            throw new InvalidArgumentException(AppMessage::get('stock.zero_delta'));
         }
 
         $current = $this->currentRawStockWeight($houseId, $productId, $variantId, $colourId);
         if ($current + $weightDelta < -0.001) {
-            throw new InvalidArgumentException('Correction would make raw stock negative.');
+            throw new InvalidArgumentException(AppMessage::get('stock.negative_balance'));
         }
 
         $entry = $this->append(
@@ -140,6 +129,240 @@ class StockLedgerService
             ],
             houseId: $houseId,
         );
+
+        return $entry;
+    }
+
+    public function addManualStock(
+        int $houseId,
+        int $productId,
+        int $variantId,
+        int $colourId,
+        int $qty,
+        float $weight,
+        string $referenceCode,
+        string $reason,
+        User $actor,
+        string $floor = DepartmentCode::BottomFloor->value,
+    ): StockLedgerEntry {
+        $trimmedReason = $this->requireManualReason($reason);
+        $roundedWeight = round($weight, 3);
+
+        if ($qty < 0 || $roundedWeight < 0 || ($roundedWeight < 0.001 && $qty === 0)) {
+            throw new InvalidArgumentException(AppMessage::get('stock.add_positive_required'));
+        }
+
+        $entry = DB::transaction(function () use (
+            $houseId,
+            $productId,
+            $variantId,
+            $colourId,
+            $qty,
+            $roundedWeight,
+            $referenceCode,
+            $trimmedReason,
+            $actor,
+            $floor
+        ): StockLedgerEntry {
+            House::query()->whereKey($houseId)->lockForUpdate()->firstOrFail();
+
+            $code = trim($referenceCode);
+            if ($code === '') {
+                $code = 'MAN-'.str_pad((string) ((StockLedgerEntry::query()->max('id') ?? 0) + 1), 4, '0', STR_PAD_LEFT);
+            }
+
+            $entry = $this->createLockedEntry(
+                houseId: $houseId,
+                productId: $productId,
+                variantId: $variantId,
+                colourId: $colourId,
+                type: LedgerEntryType::In,
+                qtyDelta: $qty,
+                weightDelta: $roundedWeight,
+                referenceType: 'manual_stock',
+                referenceId: 0,
+                referenceCode: $code,
+                actor: $actor,
+                reason: $trimmedReason,
+                floor: $floor,
+            );
+
+            $this->audit->log(
+                actor: $actor,
+                action: 'manual_raw_stock_add',
+                recordType: 'stock_ledger',
+                recordId: $entry->id,
+                recordLabel: $code,
+                summary: sprintf('%s added %s kg (%d units) manually (%s)', $actor->name, number_format($roundedWeight, 3, '.', ''), $qty, $code),
+                afterValues: [
+                    'qty_delta' => $qty,
+                    'weight_delta' => number_format($roundedWeight, 3, '.', '').' kg',
+                    'reason' => $trimmedReason,
+                ],
+                houseId: $houseId,
+            );
+
+            return $entry;
+        });
+
+        $this->cache->invalidateMany(['stock', 'dashboard']);
+
+        return $entry;
+    }
+
+    public function adjustRawStockTarget(
+        int $houseId,
+        int $productId,
+        int $variantId,
+        int $colourId,
+        int $targetQty,
+        float $targetWeight,
+        string $reason,
+        User $actor,
+        string $floor = DepartmentCode::BottomFloor->value,
+    ): StockLedgerEntry {
+        $trimmedReason = $this->requireManualReason($reason);
+        $roundedTargetWeight = round($targetWeight, 3);
+
+        if ($targetQty < 0 || $roundedTargetWeight < 0) {
+            throw new InvalidArgumentException(AppMessage::get('stock.negative_target'));
+        }
+
+        $entry = DB::transaction(function () use (
+            $houseId,
+            $productId,
+            $variantId,
+            $colourId,
+            $targetQty,
+            $roundedTargetWeight,
+            $trimmedReason,
+            $actor,
+            $floor
+        ): StockLedgerEntry {
+            House::query()->whereKey($houseId)->lockForUpdate()->firstOrFail();
+
+            ['qty' => $currentQty, 'weight' => $currentWeight] = $this->comboBalance($houseId, $productId, $variantId, $colourId);
+            $qtyDelta = $targetQty - $currentQty;
+            $weightDelta = round($roundedTargetWeight - $currentWeight, 3);
+
+            if ($qtyDelta === 0 && abs($weightDelta) < 0.001) {
+                throw new InvalidArgumentException(AppMessage::get('stock.no_change'));
+            }
+
+            $code = 'ADJ-'.str_pad((string) ((StockLedgerEntry::query()->max('id') ?? 0) + 1), 4, '0', STR_PAD_LEFT);
+            $entry = $this->createLockedEntry(
+                houseId: $houseId,
+                productId: $productId,
+                variantId: $variantId,
+                colourId: $colourId,
+                type: LedgerEntryType::Correction,
+                qtyDelta: $qtyDelta,
+                weightDelta: $weightDelta,
+                referenceType: 'manual_adjustment',
+                referenceId: 0,
+                referenceCode: $code,
+                actor: $actor,
+                reason: $trimmedReason,
+                floor: $floor,
+            );
+
+            $this->audit->log(
+                actor: $actor,
+                action: 'manual_raw_stock_edit',
+                recordType: 'stock_ledger',
+                recordId: $entry->id,
+                recordLabel: $code,
+                summary: sprintf('%s edited raw stock balance (%d -> %d qty, %.3f -> %.3f kg)', $actor->name, $currentQty, $targetQty, $currentWeight, $roundedTargetWeight),
+                beforeValues: [
+                    'qty' => $currentQty,
+                    'weight' => number_format($currentWeight, 3, '.', '').' kg',
+                ],
+                afterValues: [
+                    'qty' => $targetQty,
+                    'weight' => number_format($roundedTargetWeight, 3, '.', '').' kg',
+                    'reason' => $trimmedReason,
+                ],
+                houseId: $houseId,
+            );
+
+            return $entry;
+        });
+
+        $this->cache->invalidateMany(['stock', 'dashboard']);
+
+        return $entry;
+    }
+
+    public function clearRawStockBalance(
+        int $houseId,
+        int $productId,
+        int $variantId,
+        int $colourId,
+        string $reason,
+        User $actor,
+        string $floor = DepartmentCode::BottomFloor->value,
+    ): StockLedgerEntry {
+        $trimmedReason = $this->requireManualReason($reason);
+
+        $entry = DB::transaction(function () use (
+            $houseId,
+            $productId,
+            $variantId,
+            $colourId,
+            $trimmedReason,
+            $actor,
+            $floor
+        ): StockLedgerEntry {
+            House::query()->whereKey($houseId)->lockForUpdate()->firstOrFail();
+
+            ['qty' => $currentQty, 'weight' => $currentWeight] = $this->comboBalance($houseId, $productId, $variantId, $colourId);
+            if ($currentQty === 0 && abs($currentWeight) < 0.001) {
+                throw new InvalidArgumentException(AppMessage::get('stock.already_zero'));
+            }
+
+            $qtyDelta = -$currentQty;
+            $weightDelta = round(-$currentWeight, 3);
+            $code = 'CLR-'.str_pad((string) ((StockLedgerEntry::query()->max('id') ?? 0) + 1), 4, '0', STR_PAD_LEFT);
+
+            $entry = $this->createLockedEntry(
+                houseId: $houseId,
+                productId: $productId,
+                variantId: $variantId,
+                colourId: $colourId,
+                type: LedgerEntryType::Correction,
+                qtyDelta: $qtyDelta,
+                weightDelta: $weightDelta,
+                referenceType: 'manual_clear',
+                referenceId: 0,
+                referenceCode: $code,
+                actor: $actor,
+                reason: $trimmedReason,
+                floor: $floor,
+            );
+
+            $this->audit->log(
+                actor: $actor,
+                action: 'manual_raw_stock_clear',
+                recordType: 'stock_ledger',
+                recordId: $entry->id,
+                recordLabel: $code,
+                summary: sprintf('%s cleared raw stock (%d qty, %.3f kg)', $actor->name, $currentQty, $currentWeight),
+                beforeValues: [
+                    'qty' => $currentQty,
+                    'weight' => number_format($currentWeight, 3, '.', '').' kg',
+                ],
+                afterValues: [
+                    'qty' => 0,
+                    'weight' => '0.000 kg',
+                    'reason' => $trimmedReason,
+                ],
+                houseId: $houseId,
+            );
+
+            return $entry;
+        });
+
+        $this->cache->invalidateMany(['stock', 'dashboard']);
 
         return $entry;
     }
@@ -251,6 +474,76 @@ class StockLedgerService
             'colour_name' => $row->colour_name,
             'qty' => (int) $row->qty,
             'weight' => round((float) $row->weight, 3),
+        ]);
+    }
+
+    private function requireManualReason(string $reason): string
+    {
+        $trimmed = trim($reason);
+        if ($trimmed === '') {
+            throw new InvalidArgumentException(AppMessage::get('stock.reason_required'));
+        }
+
+        return $trimmed;
+    }
+
+    /**
+     * @return array{qty: int, weight: float}
+     */
+    private function comboBalance(int $houseId, int $productId, int $variantId, int $colourId): array
+    {
+        $totals = StockLedgerEntry::query()
+            ->selectRaw('COALESCE(SUM(qty_delta), 0) as qty, COALESCE(SUM(weight_delta), 0) as weight')
+            ->where('house_id', $houseId)
+            ->where('product_id', $productId)
+            ->where('product_variant_id', $variantId)
+            ->where('colour_id', $colourId)
+            ->first();
+
+        return [
+            'qty' => (int) ($totals?->qty ?? 0),
+            'weight' => round((float) ($totals?->weight ?? 0), 3),
+        ];
+    }
+
+    private function createLockedEntry(
+        int $houseId,
+        int $productId,
+        int $variantId,
+        int $colourId,
+        LedgerEntryType $type,
+        int $qtyDelta,
+        float $weightDelta,
+        string $referenceType,
+        int $referenceId,
+        string $referenceCode,
+        User $actor,
+        ?string $reason,
+        string $floor,
+    ): StockLedgerEntry {
+        $currentHouseTotal = (float) StockLedgerEntry::query()
+            ->where('house_id', $houseId)
+            ->sum('weight_delta');
+
+        $roundedDelta = round($weightDelta, 3);
+        $runningBalance = round($currentHouseTotal + $roundedDelta, 3);
+
+        return StockLedgerEntry::query()->create([
+            'house_id' => $houseId,
+            'floor' => $floor,
+            'product_id' => $productId,
+            'product_variant_id' => $variantId,
+            'colour_id' => $colourId,
+            'entry_type' => $type,
+            'qty_delta' => $qtyDelta,
+            'weight_delta' => $roundedDelta,
+            'running_balance_weight' => $runningBalance,
+            'reference_type' => $referenceType,
+            'reference_id' => $referenceId,
+            'reference_code' => $referenceCode,
+            'reason' => $reason,
+            'actor_id' => $actor->id,
+            'occurred_at' => now(),
         ]);
     }
 }

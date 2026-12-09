@@ -6,10 +6,12 @@ use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\Audit\AuditLogger;
+use App\Support\AppMessage;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -37,19 +39,19 @@ class AuthController extends Controller
 
         if (! $user || ! Hash::check($credentials['password'], $user->password)) {
             throw ValidationException::withMessages([
-                'login_id' => 'Invalid login ID or password.',
+                'login_id' => AppMessage::get('auth.invalid_credentials'),
             ]);
         }
 
         if (! $user->is_active) {
             throw ValidationException::withMessages([
-                'login_id' => 'This account is inactive. Contact your SuperAdmin.',
+                'login_id' => AppMessage::get('auth.inactive_account'),
             ]);
         }
 
         if (! $user->isWebUser()) {
             throw ValidationException::withMessages([
-                'login_id' => 'Team Leaders: please use the mobile app.',
+                'login_id' => AppMessage::get('auth.tl_mobile_only'),
             ]);
         }
 
@@ -80,7 +82,7 @@ class AuthController extends Controller
     public function selectHouse(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'house_id' => ['nullable', 'integer', 'exists:houses,id'],
+            'house_id' => ['nullable', 'integer', Rule::exists('houses', 'id')->whereNull('deleted_at')->where('is_active', true)],
         ]);
 
         if (empty($validated['house_id'])) {

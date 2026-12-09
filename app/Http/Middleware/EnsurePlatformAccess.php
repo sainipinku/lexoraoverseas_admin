@@ -11,7 +11,7 @@ class EnsurePlatformAccess
     public function handle(Request $request, Closure $next, string $platform): Response
     {
         $user = $request->user();
-        if (! $user || ! $user->is_active) {
+        if (! $user || $user->trashed() || ! $user->is_active) {
             abort(403, 'Inactive or unauthenticated account.');
         }
 

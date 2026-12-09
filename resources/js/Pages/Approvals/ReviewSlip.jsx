@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import AppShell from '@/Layouts/AppShell';
 import { SdBadge, SdButton, SdCard, SdPageHeader } from '@/components/ui/SdComponents';
 
@@ -9,8 +9,6 @@ export default function ReviewSlip({ slip }) {
   const [customApprove, setCustomApprove] = useState('');
   const [reason, setReason] = useState('');
   const [processing, setProcessing] = useState(false);
-
-  const errors = usePage().props?.errors || {};
 
   const remaining = Number(slip.remaining_undecided_weight || 0) > 0
     ? Number(slip.remaining_undecided_weight)
@@ -157,12 +155,6 @@ export default function ReviewSlip({ slip }) {
         <div className="lg:col-span-5">
           <SdCard className="space-y-4">
             <h2 className="text-xl font-extrabold text-[#111916]">What do you want to do?</h2>
-
-            {errors.decision && (
-              <div className="rounded-xl border-2 border-[#111916] bg-[#FDE4E8] p-3 font-mono text-xs font-semibold text-[#8F1D33]">
-                {errors.decision}
-              </div>
-            )}
 
             {slip.is_creator ? (
               <SdBadge tone="blush" className="w-full justify-center py-2">

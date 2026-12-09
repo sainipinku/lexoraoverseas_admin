@@ -34,7 +34,7 @@ class Receipt extends Model
 
     public function house(): BelongsTo
     {
-        return $this->belongsTo(House::class);
+        return $this->belongsTo(House::class)->withTrashed();
     }
 
     public function supplier(): BelongsTo
@@ -54,7 +54,7 @@ class Receipt extends Model
 
     public function creator(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'created_by');
+        return $this->belongsTo(User::class, 'created_by')->withTrashed();
     }
 
     public function slips(): HasMany
