@@ -78,7 +78,7 @@ class PartyController extends Controller
 
         $cache->invalidate('masters');
 
-        return back()->with('success', "{$party->name} saved.");
+        return $this->backWithSuccess('parties.created', ['name' => $party->name]);
     }
 
     public function update(Request $request, Party $party, AuditLogger $audit, StockDeskCacheService $cache): RedirectResponse
@@ -108,6 +108,6 @@ class PartyController extends Controller
 
         $cache->invalidate('masters');
 
-        return back()->with('success', "{$party->name} updated.");
+        return $this->backWithSuccess('parties.updated', ['name' => $party->name]);
     }
 }

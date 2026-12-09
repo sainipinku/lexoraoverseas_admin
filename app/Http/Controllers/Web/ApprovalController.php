@@ -139,9 +139,9 @@ class ApprovalController extends Controller
         } catch (AuthorizationException $e) {
             abort(403, $e->getMessage());
         } catch (InvalidArgumentException $e) {
-            return back()->withErrors(['decision' => $e->getMessage()]);
+            return $this->backWithError($e->getMessage(), [], 'decision');
         }
 
-        return redirect()->route('approvals.index')->with('success', "Slip #{$slip->slip_number} updated.");
+        return $this->routeWithSuccess('approvals.index', [], 'approvals.slip_updated', ['slip' => $slip->slip_number]);
     }
 }

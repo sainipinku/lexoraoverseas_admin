@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\Audit\AuditLogger;
 use App\Services\Auth\PermissionService;
 use App\Services\Cache\StockDeskCacheService;
+use App\Support\AppMessage;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -26,7 +27,7 @@ class SlipApprovalService
     public function decide(Slip $slip, User $decider, string $action, array $payload = []): Slip
     {
         if ($slip->created_by === $decider->id) {
-            throw new AuthorizationException('You cannot approve or reject a slip you created.');
+            throw new AuthorizationException(AppMessage::get('approvals.self_decide_forbidden'));
         }
 
         $requiredPermission = $action === 'semi_approve'
@@ -34,7 +35,7 @@ class SlipApprovalService
             : PermissionKey::ApproveSlips;
 
         if (! $this->permissions->hasPermission($decider, $requiredPermission, $slip->house_id)) {
-            throw new AuthorizationException('You do not have permission to perform this slip decision.');
+            throw new AuthorizationException(AppMessage::get('approvals.no_permission'));
         }
 
         $updatedSlip = DB::transaction(function () use ($slip, $decider, $action, $payload): Slip {
@@ -42,7 +43,7 @@ class SlipApprovalService
             $lockedSlip = Slip::query()->whereKey($slip->id)->lockForUpdate()->firstOrFail();
 
             if ($lockedSlip->created_by === $decider->id) {
-                throw new AuthorizationException('You cannot approve or reject a slip you created.');
+                throw new AuthorizationException(AppMessage::get('approvals.self_decide_forbidden'));
             }
 
             $before = [
@@ -57,7 +58,7 @@ class SlipApprovalService
             $availablePool = $undecided > 0 ? $undecided : $held;
 
             if ($availablePool <= 0.0) {
-                throw new InvalidArgumentException('This slip has no remaining weight left to decide.');
+                throw new InvalidArgumentException(AppMessage::get('approvals.no_remaining_weight'));
             }
 
             $newlyApproved = 0.0;
@@ -81,7 +82,7 @@ class SlipApprovalService
                 };
 
                 if ($requestedApprove <= 0 || $requestedApprove > $availablePool) {
-                    throw new InvalidArgumentException('Approved weight must be greater than zero and cannot exceed remaining weight.');
+                    throw new InvalidArgumentException(AppMessage::get('approvals.invalid_approved_weight'));
                 }
 
                 $newlyApproved = $requestedApprove;
@@ -90,7 +91,7 @@ class SlipApprovalService
                 $auditAction = $newHeld > 0 ? 'semi_approved_slip' : 'approved_slip';
             } elseif ($action === 'reject') {
                 if ($reason === null || $reason === '') {
-                    throw new InvalidArgumentException('A reason is required when rejecting a slip.');
+                    throw new InvalidArgumentException(AppMessage::get('approvals.reject_reason_required'));
                 }
 
                 $newlyRejected = $availablePool;
@@ -100,7 +101,7 @@ class SlipApprovalService
                 $auditAction = 'rejected_slip';
             } elseif ($action === 'resolve_held') {
                 if ($held <= 0) {
-                    throw new InvalidArgumentException('There is no held weight to resolve on this slip.');
+                    throw new InvalidArgumentException(AppMessage::get('approvals.no_held_weight'));
                 }
 
                 $newlyApproved = round((float) ($payload['approve_weight'] ?? 0), 3);
@@ -109,17 +110,17 @@ class SlipApprovalService
                     : round($held - $newlyApproved, 3);
 
                 if ($newlyApproved < 0 || $newlyRejected < 0 || abs(($newlyApproved + $newlyRejected) - $held) > 0.001) {
-                    throw new InvalidArgumentException('Resolved approved and rejected weights must equal the held weight.');
+                    throw new InvalidArgumentException(AppMessage::get('approvals.held_weight_mismatch'));
                 }
 
                 if ($newlyRejected > 0 && ($reason === null || $reason === '')) {
-                    throw new InvalidArgumentException('A reason is required when rejecting held weight.');
+                    throw new InvalidArgumentException(AppMessage::get('approvals.held_reject_reason_required'));
                 }
 
                 $newHeld = 0.0;
                 $auditAction = $newlyRejected > 0 ? 'semi_approved_slip' : 'approved_slip';
             } else {
-                throw new InvalidArgumentException('Unsupported slip decision action.');
+                throw new InvalidArgumentException(AppMessage::get('approvals.unsupported_action'));
             }
 
             $totalApproved = round((float) $lockedSlip->approved_weight + $newlyApproved, 3);

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ImportBatch;
 use App\Models\User;
 use App\Services\Masters\ProductExcelImportService;
+use App\Support\AppMessage;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
@@ -48,10 +49,15 @@ class ProductImportController extends Controller
         try {
             $batch = $service->upload($request->file('file'), $request->user());
         } catch (InvalidArgumentException $e) {
-            return back()->withErrors(['file' => $e->getMessage()]);
+            return $this->backWithError($e->getMessage(), [], 'file');
         }
 
-        return redirect()->route('masters.products.import.show', ['batch' => $batch->id]);
+        return $this->routeWithSuccess(
+            'masters.products.import.show',
+            ['batch' => $batch->id],
+            'product_import.uploaded',
+            ['filename' => $batch->filename, 'count' => $batch->total_rows]
+        );
     }
 
     public function preview(Request $request, ImportBatch $batch, ProductExcelImportService $service): RedirectResponse
@@ -67,9 +73,17 @@ class ProductImportController extends Controller
             'mapping.unit' => ['nullable', 'string'],
         ]);
 
-        $service->preview($batch, $validated['mapping']);
+        $batch = $service->preview($batch, $validated['mapping']);
 
-        return redirect()->route('masters.products.import.show', ['batch' => $batch->id]);
+        return $this->routeWithSuccess(
+            'masters.products.import.show',
+            ['batch' => $batch->id],
+            'product_import.previewed',
+            [
+                'valid' => $batch->new_count + $batch->update_count,
+                'problems' => $batch->problem_count,
+            ]
+        );
     }
 
     public function confirm(Request $request, ImportBatch $batch, ProductExcelImportService $service): RedirectResponse
@@ -78,8 +92,11 @@ class ProductImportController extends Controller
 
         $service->confirm($batch, $request->user());
 
-        return redirect()->route('masters.products.import.show', ['batch' => $batch->id])
-            ->with('success', 'Products imported successfully.');
+        return $this->routeWithSuccess(
+            'masters.products.import.show',
+            ['batch' => $batch->id],
+            'product_import.confirmed'
+        );
     }
 
     public function downloadErrors(Request $request, ImportBatch $batch, ProductExcelImportService $service): HttpResponse
@@ -97,7 +114,7 @@ class ProductImportController extends Controller
     private function authorizeBatchAccess(User $user, ImportBatch $batch): void
     {
         if (! $user->isSuperAdmin() && $batch->uploaded_by !== $user->id) {
-            abort(403, 'You do not have access to this import batch.');
+            abort(403, AppMessage::get('product_import.unauthorized_batch'));
         }
     }
 }

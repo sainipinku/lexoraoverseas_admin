@@ -56,6 +56,6 @@ class AuditLog extends Model
 
     public function house(): BelongsTo
     {
-        return $this->belongsTo(House::class);
+        return $this->belongsTo(House::class)->withTrashed();
     }
 }

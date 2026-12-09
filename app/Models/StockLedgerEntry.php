@@ -57,7 +57,7 @@ class StockLedgerEntry extends Model
 
     public function house(): BelongsTo
     {
-        return $this->belongsTo(House::class);
+        return $this->belongsTo(House::class)->withTrashed();
     }
 
     public function product(): BelongsTo

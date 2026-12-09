@@ -12,6 +12,7 @@ enum PermissionKey: string
     case ChangePermissions = 'change_permissions';
     case ManageMasters = 'manage_masters';
     case PostLedgerCorrection = 'post_ledger_correction';
+    case ManageRawStock = 'manage_raw_stock';
 
     public function label(): string
     {
@@ -24,6 +25,7 @@ enum PermissionKey: string
             self::ChangePermissions => 'Change permissions',
             self::ManageMasters => 'Manage masters',
             self::PostLedgerCorrection => 'Post ledger correction',
+            self::ManageRawStock => 'Manage raw stock',
         };
     }
 

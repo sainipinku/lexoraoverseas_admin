@@ -1,16 +1,39 @@
 import React, { useState } from 'react';
 import { Head, router } from '@inertiajs/react';
 import AppShell from '@/Layouts/AppShell';
-import { SdButton, SdCard, SdInput, SdModal, SdPageHeader } from '@/components/ui/SdComponents';
+import { SdBadge, SdButton, SdCard, SdInput, SdModal, SdPageHeader, SdSelect } from '@/components/ui/SdComponents';
 
-export default function Departments({ departments = [], teamLeaders = [], houses = [] }) {
+export default function Departments({
+  departments = [],
+  deletedCount = 0,
+  activeDepartments = null,
+  teamLeaders = [],
+  houses = [],
+  filters = {},
+}) {
+  const isDeletedView = filters.status === 'deleted';
   const [deptModal, setDeptModal] = useState(false);
   const [editingDept, setEditingDept] = useState(null);
   const [deptForm, setDeptForm] = useState({ name: '', code: '', description: '' });
+  const [deleteDeptTarget, setDeleteDeptTarget] = useState(null);
 
   const [linkModal, setLinkModal] = useState(false);
   const [editingTl, setEditingTl] = useState(null);
   const [linkForm, setLinkForm] = useState({ department_id: '', house_ids: [] });
+
+  const assignableDepartments = activeDepartments || departments.filter((d) => !d.is_deleted && d.is_active !== false);
+
+  const applyFilter = (overrides) => {
+    router.get('/people/departments', { ...filters, ...overrides }, { preserveState: true, replace: true });
+  };
+
+  const openDeletedList = () => {
+    router.get('/people/departments', { status: 'deleted' }, { preserveState: true, replace: true });
+  };
+
+  const openAllDepartments = () => {
+    router.get('/people/departments', { status: null }, { preserveState: true, replace: true });
+  };
 
   const openDeptCreate = () => {
     setEditingDept(null);
@@ -34,9 +57,25 @@ export default function Departments({ departments = [], teamLeaders = [], houses
     }
   };
 
+  const handleToggleDeptStatus = (d) => {
+    router.patch(`/people/departments/${d.id}/status`, { is_active: !d.is_active }, { preserveScroll: true });
+  };
+
+  const handleConfirmDeleteDept = () => {
+    if (!deleteDeptTarget) return;
+    router.delete(`/people/departments/${deleteDeptTarget.id}`, {
+      preserveScroll: true,
+      onFinish: () => setDeleteDeptTarget(null),
+    });
+  };
+
+  const handleRestoreDept = (d) => {
+    router.post(`/people/departments/${d.id}/restore`, {}, { preserveScroll: true });
+  };
+
   const openTlLinks = (tl) => {
     setEditingTl(tl);
-    setLinkForm({ department_id: tl.department_id || departments[0]?.id || '', house_ids: tl.house_ids || [] });
+    setLinkForm({ department_id: tl.department_id || assignableDepartments[0]?.id || '', house_ids: tl.house_ids || [] });
     setLinkModal(true);
   };
 
@@ -56,6 +95,8 @@ export default function Departments({ departments = [], teamLeaders = [], houses
     });
   };
 
+  const actionBtnClass = 'whitespace-nowrap px-2.5 py-1 text-[11px]';
+
   return (
     <AppShell breadcrumb="PEOPLE & PLACES / DEPARTMENTS">
       <Head title="Departments & TL Links" />
@@ -63,25 +104,112 @@ export default function Departments({ departments = [], teamLeaders = [], houses
         title="Departments & TL Links"
         tag="SuperAdmin only"
         subtitle="Each Team Leader belongs to one department and sees only their own houses."
+        actions={
+          isDeletedView ? (
+            <SdButton type="button" variant="white" size="md" onClick={openAllDepartments}>
+              ALL DEPARTMENTS
+            </SdButton>
+          ) : deletedCount > 0 ? (
+            <SdButton type="button" variant="white" size="md" onClick={openDeletedList}>
+              DELETED DEPARTMENTS
+            </SdButton>
+          ) : null
+        }
       />
 
       <div className="grid gap-5 lg:grid-cols-12">
-        <SdCard className="lg:col-span-4 space-y-3">
-          <h2 className="text-lg font-extrabold">Departments</h2>
-          <div className="space-y-2.5 font-mono text-sm">
-            {departments.map((d) => (
-              <div key={d.id} className="flex items-center justify-between gap-2">
-                <span>{d.name} · {d.tls_count} TLs</span>
-                <SdButton variant="white" size="sm" onClick={() => openDeptEdit(d)}>EDIT</SdButton>
-              </div>
-            ))}
+        <SdCard className="lg:col-span-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-extrabold">Departments</h2>
+            <SdSelect
+              aria-label="Department status filter"
+              wrapperClassName="w-40"
+              className="h-9 pl-3.5 pr-9"
+              value={filters.status || ''}
+              onChange={(e) => applyFilter({ status: e.target.value || null })}
+            >
+              <option value="">Status</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+              <option value="deleted">Deleted</option>
+            </SdSelect>
           </div>
-          <div className="pt-2">
+
+          <div className="divide-y divide-[#111916]/10 font-mono text-xs">
+            {departments.length === 0 ? (
+              <p className="py-4 text-[#4B5E56]">No departments match the selected status.</p>
+            ) : (
+              departments.map((d) => {
+                const badgeTone = d.is_deleted ? 'blush' : d.is_active !== false ? 'mint' : 'amber';
+                const badgeLabel = d.is_deleted ? 'Deleted' : d.is_active !== false ? 'Active' : 'Inactive';
+
+                return (
+                  <div
+                    key={d.id}
+                    data-dept-row={d.id}
+                    className="space-y-2 py-3 first:pt-0 last:pb-0"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-[#111916]">
+                        {d.name} · {d.tls_count} TLs
+                      </span>
+                      <SdBadge tone={badgeTone} className="whitespace-nowrap">{badgeLabel}</SdBadge>
+                    </div>
+                    <div className="inline-flex flex-nowrap items-center gap-1.5">
+                      {d.is_deleted ? (
+                        <SdButton
+                          type="button"
+                          variant="emerald"
+                          size="sm"
+                          className={actionBtnClass}
+                          onClick={() => handleRestoreDept(d)}
+                        >
+                          RESTORE
+                        </SdButton>
+                      ) : (
+                        <>
+                          <SdButton
+                            type="button"
+                            variant={d.is_active !== false ? 'white' : 'emerald'}
+                            size="sm"
+                            className={actionBtnClass}
+                            onClick={() => handleToggleDeptStatus(d)}
+                          >
+                            {d.is_active !== false ? 'DEACTIVATE' : 'ACTIVATE'}
+                          </SdButton>
+                          <SdButton
+                            type="button"
+                            variant="white"
+                            size="sm"
+                            className={actionBtnClass}
+                            onClick={() => openDeptEdit(d)}
+                          >
+                            EDIT
+                          </SdButton>
+                          <SdButton
+                            type="button"
+                            variant="crimson"
+                            size="sm"
+                            className={actionBtnClass}
+                            onClick={() => setDeleteDeptTarget(d)}
+                          >
+                            DELETE
+                          </SdButton>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <div className="pt-1">
             <SdButton variant="white" size="sm" onClick={openDeptCreate}>+ ADD DEPARTMENT</SdButton>
           </div>
         </SdCard>
 
-        <SdCard className="lg:col-span-8 overflow-x-auto p-0">
+        <SdCard className="lg:col-span-7 overflow-x-auto p-0">
           <table className="w-full text-left font-mono text-sm">
             <thead>
               <tr className="border-b-2 border-[#111916]/15 text-xs uppercase text-[#4B5E56]">
@@ -94,11 +222,11 @@ export default function Departments({ departments = [], teamLeaders = [], houses
             <tbody className="divide-y divide-[#111916]/10">
               {teamLeaders.map((tl) => (
                 <tr key={tl.id} className="hover:bg-[#FAF7F0]">
-                  <td className="px-5 py-3.5 font-bold">{tl.name}</td>
-                  <td className="px-4 py-3.5">{tl.department_name}</td>
+                  <td className="whitespace-nowrap px-5 py-3.5 font-bold">{tl.name}</td>
+                  <td className="whitespace-nowrap px-4 py-3.5">{tl.department_name}</td>
                   <td className="px-4 py-3.5">{tl.houses_label}</td>
-                  <td className="px-5 py-3.5 text-right">
-                    <SdButton variant="white" size="sm" onClick={() => openTlLinks(tl)}>EDIT LINKS</SdButton>
+                  <td className="whitespace-nowrap px-5 py-3.5 text-right">
+                    <SdButton variant="white" size="sm" className="whitespace-nowrap" onClick={() => openTlLinks(tl)}>EDIT LINKS</SdButton>
                   </td>
                 </tr>
               ))}
@@ -132,6 +260,20 @@ export default function Departments({ departments = [], teamLeaders = [], houses
         </form>
       </SdModal>
 
+      <SdModal open={Boolean(deleteDeptTarget)} title="Delete Department?" onClose={() => setDeleteDeptTarget(null)}>
+        {deleteDeptTarget && (
+          <div className="space-y-4 font-mono text-xs text-[#111916]">
+            <p>
+              Soft delete moves <strong>{deleteDeptTarget.name}</strong> to Deleted departments while keeping historical batch records intact. You can restore it anytime from <strong>Status: Deleted</strong>.
+            </p>
+            <div className="flex justify-end gap-2">
+              <SdButton type="button" variant="white" size="sm" onClick={() => setDeleteDeptTarget(null)}>CANCEL</SdButton>
+              <SdButton type="button" variant="crimson" size="sm" onClick={handleConfirmDeleteDept}>DELETE DEPARTMENT</SdButton>
+            </div>
+          </div>
+        )}
+      </SdModal>
+
       <SdModal open={linkModal} title={editingTl ? `Links: ${editingTl.name}` : ''} onClose={() => setLinkModal(false)}>
         <form onSubmit={submitTlLinks} className="space-y-3 font-mono text-xs">
           <div>
@@ -141,7 +283,7 @@ export default function Departments({ departments = [], teamLeaders = [], houses
               onChange={(e) => setLinkForm({ ...linkForm, department_id: e.target.value })}
               className="mt-1 w-full rounded-xl border-2 border-[#111916] bg-white p-2"
             >
-              {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              {assignableDepartments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
           </div>
           <div>

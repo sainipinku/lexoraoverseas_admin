@@ -117,7 +117,7 @@ class ProductController extends Controller
 
         $cache->invalidate('masters');
 
-        return redirect()->route('masters.products.index')->with('success', "Product {$product->name} saved.");
+        return $this->routeWithSuccess('masters.products.index', [], 'products.created', ['name' => $product->name]);
     }
 
     public function update(Request $request, Product $product, AuditLogger $audit, StockDeskCacheService $cache): RedirectResponse
@@ -150,7 +150,7 @@ class ProductController extends Controller
 
         $cache->invalidate('masters');
 
-        return redirect()->route('masters.products.index')->with('success', "Product {$product->name} updated.");
+        return $this->routeWithSuccess('masters.products.index', [], 'products.updated', ['name' => $product->name]);
     }
 
     private function validateProduct(Request $request, ?int $ignoreId = null): array

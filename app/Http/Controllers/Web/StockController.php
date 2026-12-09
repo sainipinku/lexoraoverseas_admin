@@ -21,10 +21,12 @@ use App\Models\Transfer;
 use App\Services\Auth\PermissionService;
 use App\Services\Inventory\StockLedgerService;
 use App\Services\Masters\ProductHierarchyValidator;
+use App\Support\AppMessage;
 use App\Support\SqlSearch;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 use InvalidArgumentException;
@@ -102,12 +104,20 @@ class StockController extends Controller
         ]);
     }
 
-    public function rawStock(Request $request, StockLedgerService $ledger): Response
+    public function rawStock(Request $request, StockLedgerService $ledger, PermissionService $permissions): Response
     {
         $houseId = $request->query('house_id') ?: $request->session()->get('selected_house_id');
         $productId = $request->query('product_id');
         $variantId = $request->query('variant_id');
         $colourId = $request->query('colour_id');
+        $user = $request->user();
+
+        $activeHouses = House::query()->where('is_active', true)->orderBy('id')->get(['id', 'name']);
+        $manageableHouseIds = $activeHouses
+            ->filter(fn (House $h) => $permissions->hasPermission($user, PermissionKey::ManageRawStock, $h->id))
+            ->pluck('id')
+            ->values()
+            ->all();
 
         $houseCards = $ledger->houseRawStockSummary()->values()->all();
         $rows = $ledger->rawStockBreakdown([
@@ -115,11 +125,16 @@ class StockController extends Controller
             'product_id' => $productId,
             'variant_id' => $variantId,
             'colour_id' => $colourId,
+        ])->map(fn (array $row): array => [
+            ...$row,
+            'can_manage' => $permissions->hasPermission($user, PermissionKey::ManageRawStock, (int) $row['house_id']),
         ])->values()->all();
 
         return Inertia::render('Stock/RawStock', [
             'houseCards' => $houseCards,
             'rows' => $rows,
+            'canAddStock' => count($manageableHouseIds) > 0,
+            'manageableHouseIds' => $manageableHouseIds,
             'filters' => [
                 'house_id' => $houseId ? (int) $houseId : null,
                 'product_id' => $productId ? (int) $productId : null,
@@ -130,7 +145,172 @@ class StockController extends Controller
                 'houses' => House::query()->orderBy('id')->get(['id', 'name']),
                 'products' => Product::query()->with('variants.colours')->orderBy('name')->get(['id', 'name']),
             ],
+            'formOptions' => [
+                'houses' => $activeHouses->filter(fn (House $h) => in_array($h->id, $manageableHouseIds, true))->values()->all(),
+                'products' => Product::query()
+                    ->where('is_active', true)
+                    ->with([
+                        'variants' => fn ($vq) => $vq->where('is_active', true)
+                            ->orderBy('name')
+                            ->with(['colours' => fn ($cq) => $cq->where('is_active', true)->orderBy('name')]),
+                    ])
+                    ->orderBy('name')
+                    ->get(['id', 'name']),
+                'floors' => array_map(fn (DepartmentCode $c) => ['value' => $c->value, 'label' => $c->label()], DepartmentCode::cases()),
+            ],
         ]);
+    }
+
+    public function storeRawStock(
+        Request $request,
+        PermissionService $permissions,
+        StockLedgerService $ledger,
+        ProductHierarchyValidator $hierarchy,
+    ): RedirectResponse {
+        $validated = $request->validate([
+            'house_id' => ['required', 'integer', Rule::exists('houses', 'id')->whereNull('deleted_at')->where('is_active', true)],
+            'product_id' => ['required', 'integer', 'exists:products,id'],
+            'product_variant_id' => ['required', 'integer', 'exists:product_variants,id'],
+            'colour_id' => ['required', 'integer', 'exists:product_variant_colours,id'],
+            'floor' => ['nullable', 'in:bottom_floor,top_floor,mid_floor'],
+            'qty' => ['nullable', 'integer', 'min:0'],
+            'weight' => ['required', 'numeric', 'min:0'],
+            'reference_code' => ['nullable', 'string', 'max:64'],
+            'reason' => ['required', 'string', 'max:500'],
+        ]);
+
+        $this->assertCanManageRawStock($request, $permissions, (int) $validated['house_id']);
+
+        if ($errors = $hierarchy->validate((int) $validated['product_id'], (int) $validated['product_variant_id'], (int) $validated['colour_id'])) {
+            foreach ($errors as $errMsg) {
+                $this->notifyError((string) $errMsg);
+            }
+
+            return back()->withErrors($errors);
+        }
+
+        try {
+            $ledger->addManualStock(
+                houseId: (int) $validated['house_id'],
+                productId: (int) $validated['product_id'],
+                variantId: (int) $validated['product_variant_id'],
+                colourId: (int) $validated['colour_id'],
+                qty: (int) ($validated['qty'] ?? 0),
+                weight: (float) $validated['weight'],
+                referenceCode: (string) ($validated['reference_code'] ?? ''),
+                reason: $validated['reason'],
+                actor: $request->user(),
+                floor: (string) ($validated['floor'] ?? DepartmentCode::BottomFloor->value),
+            );
+        } catch (InvalidArgumentException $e) {
+            return $this->backWithError($e->getMessage(), [], 'weight');
+        }
+
+        $houseName = House::query()->find((int) $validated['house_id'])?->name ?? 'House';
+
+        return $this->backWithSuccess('stock.raw_added', [
+            'weight' => number_format((float) $validated['weight'], 3, '.', ''),
+            'qty' => (int) ($validated['qty'] ?? 0),
+            'house' => $houseName,
+        ]);
+    }
+
+    public function adjustRawStock(
+        Request $request,
+        PermissionService $permissions,
+        StockLedgerService $ledger,
+    ): RedirectResponse {
+        $validated = $request->validate([
+            'house_id' => ['required', 'integer', Rule::exists('houses', 'id')->whereNull('deleted_at')],
+            'product_id' => ['required', 'integer', 'exists:products,id'],
+            'product_variant_id' => ['required', 'integer', 'exists:product_variants,id'],
+            'colour_id' => ['required', 'integer', 'exists:product_variant_colours,id'],
+            'floor' => ['nullable', 'in:bottom_floor,top_floor,mid_floor'],
+            'target_qty' => ['required', 'integer', 'min:0'],
+            'target_weight' => ['required', 'numeric', 'min:0'],
+            'reason' => ['required', 'string', 'max:500'],
+        ]);
+
+        $this->assertCanManageRawStock($request, $permissions, (int) $validated['house_id']);
+
+        try {
+            $ledger->adjustRawStockTarget(
+                houseId: (int) $validated['house_id'],
+                productId: (int) $validated['product_id'],
+                variantId: (int) $validated['product_variant_id'],
+                colourId: (int) $validated['colour_id'],
+                targetQty: (int) $validated['target_qty'],
+                targetWeight: (float) $validated['target_weight'],
+                reason: $validated['reason'],
+                actor: $request->user(),
+                floor: (string) ($validated['floor'] ?? DepartmentCode::BottomFloor->value),
+            );
+        } catch (InvalidArgumentException $e) {
+            return $this->backWithError($e->getMessage(), [], 'target_weight');
+        }
+
+        [$productLabel, $houseLabel] = $this->resolveProductAndHouseLabels((int) $validated['product_id'], (int) $validated['house_id']);
+
+        return $this->backWithSuccess('stock.raw_updated', [
+            'product' => $productLabel,
+            'house' => $houseLabel,
+        ]);
+    }
+
+    public function clearRawStock(
+        Request $request,
+        PermissionService $permissions,
+        StockLedgerService $ledger,
+    ): RedirectResponse {
+        $validated = $request->validate([
+            'house_id' => ['required', 'integer', Rule::exists('houses', 'id')->whereNull('deleted_at')],
+            'product_id' => ['required', 'integer', 'exists:products,id'],
+            'product_variant_id' => ['required', 'integer', 'exists:product_variants,id'],
+            'colour_id' => ['required', 'integer', 'exists:product_variant_colours,id'],
+            'floor' => ['nullable', 'in:bottom_floor,top_floor,mid_floor'],
+            'reason' => ['required', 'string', 'max:500'],
+        ]);
+
+        $this->assertCanManageRawStock($request, $permissions, (int) $validated['house_id']);
+
+        try {
+            $ledger->clearRawStockBalance(
+                houseId: (int) $validated['house_id'],
+                productId: (int) $validated['product_id'],
+                variantId: (int) $validated['product_variant_id'],
+                colourId: (int) $validated['colour_id'],
+                reason: $validated['reason'],
+                actor: $request->user(),
+                floor: (string) ($validated['floor'] ?? DepartmentCode::BottomFloor->value),
+            );
+        } catch (InvalidArgumentException $e) {
+            return $this->backWithError($e->getMessage(), [], 'reason');
+        }
+
+        [$productLabel, $houseLabel] = $this->resolveProductAndHouseLabels((int) $validated['product_id'], (int) $validated['house_id']);
+
+        return $this->backWithSuccess('stock.raw_cleared', [
+            'product' => $productLabel,
+            'house' => $houseLabel,
+        ]);
+    }
+
+    private function assertCanManageRawStock(Request $request, PermissionService $permissions, int $houseId): void
+    {
+        if (! $permissions->hasPermission($request->user(), PermissionKey::ManageRawStock, $houseId)) {
+            abort(403, AppMessage::get('stock.permission_denied'));
+        }
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    private function resolveProductAndHouseLabels(int $productId, int $houseId): array
+    {
+        return [
+            Product::query()->find($productId)?->name ?? 'Item',
+            House::query()->find($houseId)?->name ?? 'House',
+        ];
     }
 
     public function history(Request $request, PermissionService $permissions): Response
@@ -236,6 +416,10 @@ class StockController extends Controller
         ]);
 
         if ($errors = $hierarchy->validate((int) $validated['product_id'], (int) $validated['product_variant_id'], (int) $validated['colour_id'])) {
+            foreach ($errors as $errMsg) {
+                $this->notifyError((string) $errMsg);
+            }
+
             return back()->withErrors($errors);
         }
 
@@ -252,10 +436,10 @@ class StockController extends Controller
                 actor: $request->user(),
             );
         } catch (InvalidArgumentException $e) {
-            return back()->withErrors(['reason' => $e->getMessage()]);
+            return $this->backWithError($e->getMessage(), [], 'reason');
         }
 
-        return back()->with('success', 'Correction row appended to Stock History.');
+        return $this->backWithSuccess('stock.correction_appended');
     }
 
     public function mixBatches(Request $request): Response

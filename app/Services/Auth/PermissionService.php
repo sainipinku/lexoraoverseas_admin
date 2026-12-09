@@ -85,7 +85,10 @@ class PermissionService
             return true;
         }
 
-        return $user->houses()->where('houses.id', $houseId)->exists();
+        return $user->houses()
+            ->where('houses.id', $houseId)
+            ->where('houses.is_active', true)
+            ->exists();
     }
 
     /**

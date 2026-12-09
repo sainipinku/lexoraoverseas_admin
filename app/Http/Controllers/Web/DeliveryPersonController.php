@@ -95,7 +95,7 @@ class DeliveryPersonController extends Controller
 
         $cache->invalidate('masters');
 
-        return back()->with('success', "{$person->name} saved.");
+        return $this->backWithSuccess('delivery_persons.created', ['name' => $person->name]);
     }
 
     public function update(Request $request, DeliveryPerson $deliveryPerson, AuditLogger $audit, StockDeskCacheService $cache): RedirectResponse
@@ -128,6 +128,6 @@ class DeliveryPersonController extends Controller
 
         $cache->invalidate('masters');
 
-        return back()->with('success', "{$deliveryPerson->name} updated.");
+        return $this->backWithSuccess('delivery_persons.updated', ['name' => $deliveryPerson->name]);
     }
 }

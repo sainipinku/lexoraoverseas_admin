@@ -102,7 +102,7 @@ class PermissionController extends Controller
             summary: sprintf('%s updated role permissions matrix', $request->user()->name),
         );
 
-        return back()->with('success', 'Role permissions saved.');
+        return $this->backWithSuccess('permissions.role_matrix_saved');
     }
 
     public function updateUserOverrides(Request $request, AuditLogger $audit, PermissionService $service): RedirectResponse
@@ -143,7 +143,7 @@ class PermissionController extends Controller
             summary: sprintf('%s updated permission overrides for %s', $request->user()->name, $targetUser->name),
         );
 
-        return back()->with('success', "Permissions updated for {$targetUser->name}.");
+        return $this->backWithSuccess('permissions.user_updated', ['name' => $targetUser->name]);
     }
 
     public function updateHouseOverrides(Request $request, AuditLogger $audit, PermissionService $service): RedirectResponse
@@ -190,6 +190,6 @@ class PermissionController extends Controller
             summary: sprintf('%s updated permission overrides for %s', $request->user()->name, $house->name),
         );
 
-        return back()->with('success', "Permissions updated for {$house->name}.");
+        return $this->backWithSuccess('permissions.house_updated', ['name' => $house->name]);
     }
 }

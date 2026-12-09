@@ -76,7 +76,7 @@ class UserController extends Controller
     {
         return Inertia::render('Admin/EditUser', [
             'editUser' => null,
-            'departments' => Department::query()->orderBy('id')->get(['id', 'name', 'code']),
+            'departments' => Department::query()->where('is_active', true)->orderBy('id')->get(['id', 'name', 'code']),
             'houses' => House::query()->where('is_active', true)->orderBy('id')->get(['id', 'name', 'code']),
         ]);
     }
@@ -97,7 +97,15 @@ class UserController extends Controller
                 'house_ids' => $user->houses->pluck('id')->values()->all(),
                 'is_active' => $user->is_active,
             ],
-            'departments' => Department::query()->orderBy('id')->get(['id', 'name', 'code']),
+            'departments' => Department::query()
+                ->where(function ($q) use ($user): void {
+                    $q->where('is_active', true);
+                    if ($user->department_id) {
+                        $q->orWhere('id', $user->department_id);
+                    }
+                })
+                ->orderBy('id')
+                ->get(['id', 'name', 'code']),
             'houses' => House::query()->where('is_active', true)->orderBy('id')->get(['id', 'name', 'code']),
         ]);
     }
@@ -111,9 +119,9 @@ class UserController extends Controller
             'login_id' => ['required', 'string', 'max:64', 'unique:users,login_id'],
             'password' => ['required', 'string', Password::min(8)],
             'role' => ['required', Rule::enum(UserRole::class)],
-            'department_id' => ['nullable', 'integer', 'exists:departments,id'],
+            'department_id' => ['nullable', 'integer', Rule::exists('departments', 'id')->whereNull('deleted_at')->where('is_active', true)],
             'house_ids' => ['array'],
-            'house_ids.*' => ['integer', 'exists:houses,id'],
+            'house_ids.*' => ['integer', Rule::exists('houses', 'id')->whereNull('deleted_at')->where('is_active', true)],
             'is_active' => ['boolean'],
         ]);
 
@@ -147,7 +155,7 @@ class UserController extends Controller
             afterValues: ['role' => $role->value, 'platform' => $user->platform->value],
         );
 
-        return redirect()->route('people.users.index')->with('success', "User {$user->name} created.");
+        return $this->routeWithSuccess('people.users.index', [], 'users.created', ['name' => $user->name]);
     }
 
     public function update(Request $request, User $user, AuditLogger $audit, PermissionService $permissions): RedirectResponse
@@ -158,9 +166,9 @@ class UserController extends Controller
             'email' => ['nullable', 'email', Rule::unique('users', 'email')->ignore($user->id)],
             'login_id' => ['required', 'string', 'max:64', Rule::unique('users', 'login_id')->ignore($user->id)],
             'role' => ['required', Rule::enum(UserRole::class)],
-            'department_id' => ['nullable', 'integer', 'exists:departments,id'],
+            'department_id' => ['nullable', 'integer', Rule::exists('departments', 'id')->whereNull('deleted_at')->where('is_active', true)],
             'house_ids' => ['array'],
-            'house_ids.*' => ['integer', 'exists:houses,id'],
+            'house_ids.*' => ['integer', Rule::exists('houses', 'id')->whereNull('deleted_at')->where('is_active', true)],
             'is_active' => ['boolean'],
         ]);
 
@@ -169,7 +177,7 @@ class UserController extends Controller
         $nextActive = (bool) ($validated['is_active'] ?? true);
 
         if ($this->isSelf($request, $user) && ! $nextActive) {
-            return back()->with('error', 'You cannot deactivate your own account.');
+            return $this->backWithError('users.cannot_deactivate_self');
         }
 
         $user->update([
@@ -201,7 +209,7 @@ class UserController extends Controller
             afterValues: ['role' => $role->value, 'is_active' => $user->is_active],
         );
 
-        return redirect()->route('people.users.index')->with('success', "User {$user->name} updated.");
+        return $this->routeWithSuccess('people.users.index', [], 'users.updated', ['name' => $user->name]);
     }
 
     public function toggleStatus(Request $request, User $user, AuditLogger $audit, PermissionService $permissions): RedirectResponse
@@ -215,7 +223,7 @@ class UserController extends Controller
             : ! $user->is_active;
 
         if ($this->isSelf($request, $user) && ! $nextActive) {
-            return back()->with('error', 'You cannot deactivate your own account.');
+            return $this->backWithError('users.cannot_deactivate_self');
         }
 
         $before = ['is_active' => $user->is_active];
@@ -243,13 +251,13 @@ class UserController extends Controller
 
         $verb = $nextActive ? 'activated' : 'deactivated';
 
-        return back()->with('success', "User {$user->name} {$verb}.");
+        return $this->backWithSuccess('users.toggled', ['name' => $user->name, 'verb' => $verb]);
     }
 
     public function destroy(Request $request, User $user, AuditLogger $audit, PermissionService $permissions): RedirectResponse
     {
         if ($this->isSelf($request, $user)) {
-            return back()->with('error', 'You cannot delete your own account.');
+            return $this->backWithError('users.cannot_delete_self');
         }
 
         DB::transaction(function () use ($user, $request, $audit, $permissions): void {
@@ -270,13 +278,13 @@ class UserController extends Controller
             );
         });
 
-        return back()->with('success', "User {$user->name} moved to deleted users.");
+        return $this->backWithSuccess('users.soft_deleted', ['name' => $user->name]);
     }
 
     public function restore(Request $request, User $user, AuditLogger $audit, PermissionService $permissions): RedirectResponse
     {
         if (! $user->trashed()) {
-            return back()->with('success', "User {$user->name} is already active.");
+            return $this->backWithSuccess('users.already_active', ['name' => $user->name]);
         }
 
         DB::transaction(function () use ($user, $request, $audit, $permissions): void {
@@ -296,7 +304,7 @@ class UserController extends Controller
             );
         });
 
-        return back()->with('success', "User {$user->name} restored.");
+        return $this->backWithSuccess('users.restored', ['name' => $user->name]);
     }
 
     public function resetPassword(Request $request, User $user, AuditLogger $audit): RedirectResponse
@@ -317,7 +325,7 @@ class UserController extends Controller
             summary: sprintf('%s reset password for %s', $request->user()->name, $user->name),
         );
 
-        return back()->with('success', "Password reset for {$user->name}.");
+        return $this->backWithSuccess('users.password_reset', ['name' => $user->name]);
     }
 
     private function isSelf(Request $request, User $targetUser): bool

@@ -47,12 +47,12 @@ class Transfer extends Model
 
     public function fromHouse(): BelongsTo
     {
-        return $this->belongsTo(House::class, 'from_house_id');
+        return $this->belongsTo(House::class, 'from_house_id')->withTrashed();
     }
 
     public function toHouse(): BelongsTo
     {
-        return $this->belongsTo(House::class, 'to_house_id');
+        return $this->belongsTo(House::class, 'to_house_id')->withTrashed();
     }
 
     public function client(): BelongsTo

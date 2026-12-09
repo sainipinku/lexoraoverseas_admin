@@ -9,6 +9,7 @@ use App\Models\ProductVariantColour;
 use App\Models\User;
 use App\Services\Audit\AuditLogger;
 use App\Services\Cache\StockDeskCacheService;
+use App\Support\AppMessage;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -47,7 +48,7 @@ class ProductExcelImportService
         $rows = $sheet->toArray(null, true, true, false);
 
         if (count($rows) < 2) {
-            throw new InvalidArgumentException('The uploaded sheet must include a header row and at least one data row.');
+            throw new InvalidArgumentException(AppMessage::get('product_import.empty_sheet'));
         }
 
         $headers = array_values(array_map(fn ($v) => trim((string) $v), $rows[0]));
@@ -66,7 +67,7 @@ class ProductExcelImportService
             }
             if ($hasAny) {
                 if (count($dataRows) >= $maxRows) {
-                    throw new InvalidArgumentException("Spreadsheet exceeds the maximum allowed limit of {$maxRows} data rows.");
+                    throw new InvalidArgumentException(AppMessage::get('product_import.max_rows_exceeded', ['max_rows' => $maxRows]));
                 }
                 $dataRows[] = [
                     'row_number' => $index + 2,
@@ -113,17 +114,17 @@ class ProductExcelImportService
 
             $message = null;
             if ($code === '') {
-                $message = 'Product code is missing';
+                $message = AppMessage::get('product_import.row_missing_code');
             } elseif ($name === '') {
-                $message = 'Product name is missing';
+                $message = AppMessage::get('product_import.row_missing_name');
             } elseif ($variant === '') {
-                $message = 'Variant is missing';
+                $message = AppMessage::get('product_import.row_missing_variant');
             } elseif ($colour === '') {
-                $message = 'Colour is missing';
+                $message = AppMessage::get('product_import.row_missing_colour');
             } else {
                 $compositeKey = $code.'|'.strtolower($variant).'|'.strtolower($colour);
                 if (isset($seenKeys[$compositeKey])) {
-                    $message = 'Duplicate product/variant/colour row in sheet';
+                    $message = AppMessage::get('product_import.row_duplicate');
                 }
                 $seenKeys[$compositeKey] = true;
             }
