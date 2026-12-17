@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Enums\PermissionKey;
 use App\Http\Controllers\Controller;
 use App\Models\House;
 use App\Services\Audit\AuditLogger;
+use App\Services\Auth\PermissionService;
 use App\Services\Cache\StockDeskCacheService;
 use App\Services\Inventory\StockLedgerService;
 use App\Support\SqlSearch;
@@ -17,10 +19,12 @@ use Inertia\Response;
 
 class HouseController extends Controller
 {
-    public function index(Request $request, StockLedgerService $ledger): Response
+    public function index(Request $request, StockLedgerService $ledger, PermissionService $permissions): Response
     {
         $search = trim((string) $request->query('search', ''));
         $status = $request->query('status');
+        $selectedHouseId = $request->session()->get('selected_house_id');
+        $houseInt = $selectedHouseId ? (int) $selectedHouseId : null;
 
         $weightsByHouse = $ledger->houseRawStockSummary()->keyBy('id');
 
@@ -50,6 +54,7 @@ class HouseController extends Controller
             'houses' => $houses,
             'deletedCount' => House::onlyTrashed()->count(),
             'filters' => ['search' => $search, 'status' => $status],
+            'canManage' => $permissions->hasEffectivePermission($request->user(), PermissionKey::ManageHouses, $houseInt),
         ]);
     }
 

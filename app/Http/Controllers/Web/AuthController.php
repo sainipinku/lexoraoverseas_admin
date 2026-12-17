@@ -2,10 +2,10 @@
 
 namespace App\Http\Controllers\Web;
 
-use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\Audit\AuditLogger;
+use App\Services\Auth\PermissionService;
 use App\Support\AppMessage;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -18,10 +18,14 @@ use Inertia\Response;
 
 class AuthController extends Controller
 {
+    public function __construct(
+        private readonly PermissionService $permissions,
+    ) {}
+
     public function showLogin(Request $request): Response|RedirectResponse
     {
         if ($request->user()) {
-            return $this->redirectAfterLogin($request->user());
+            return $this->redirectAfterLogin($request, $request->user());
         }
 
         return Inertia::render('Auth/Login');
@@ -67,7 +71,7 @@ class AuthController extends Controller
             summary: sprintf('%s signed in to Lexora Overseas', $user->name),
         );
 
-        return $this->redirectAfterLogin($user);
+        return $this->redirectAfterLogin($request, $user);
     }
 
     public function logout(Request $request): RedirectResponse
@@ -94,12 +98,11 @@ class AuthController extends Controller
         return back();
     }
 
-    private function redirectAfterLogin(User $user): RedirectResponse
+    private function redirectAfterLogin(Request $request, User $user): RedirectResponse
     {
-        if ($user->role === UserRole::SuperAdmin) {
-            return redirect()->route('home');
-        }
+        $selectedHouseId = $request->session()->get('selected_house_id');
+        $routeName = $this->permissions->firstAccessibleWebRoute($user, $selectedHouseId ? (int) $selectedHouseId : null);
 
-        return redirect()->route('approvals.index');
+        return redirect()->route($routeName);
     }
 }

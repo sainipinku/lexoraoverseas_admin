@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\StockBucket;
 use App\Enums\TransferStatus;
 use App\Enums\TransferType;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -16,8 +17,15 @@ class Transfer extends Model
         'memo_number',
         'transfer_type',
         'from_house_id',
+        'from_department_id',
         'to_house_id',
+        'to_department_id',
+        'from_location',
+        'to_location',
+        'stock_bucket',
+        'is_sample',
         'client_id',
+        'external_recipient_name',
         'delivery_person_id',
         'product_id',
         'product_variant_id',
@@ -37,7 +45,9 @@ class Transfer extends Model
     {
         return [
             'transfer_type' => TransferType::class,
+            'stock_bucket' => StockBucket::class,
             'status' => TransferStatus::class,
+            'is_sample' => 'boolean',
             'qty' => 'integer',
             'weight' => 'decimal:3',
             'dispatched_at' => 'datetime',
@@ -55,19 +65,29 @@ class Transfer extends Model
         return $this->belongsTo(House::class, 'to_house_id')->withTrashed();
     }
 
+    public function fromDepartment(): BelongsTo
+    {
+        return $this->belongsTo(Department::class, 'from_department_id')->withTrashed();
+    }
+
+    public function toDepartment(): BelongsTo
+    {
+        return $this->belongsTo(Department::class, 'to_department_id')->withTrashed();
+    }
+
     public function client(): BelongsTo
     {
-        return $this->belongsTo(Party::class, 'client_id');
+        return $this->belongsTo(Party::class, 'client_id')->withTrashed();
     }
 
     public function deliveryPerson(): BelongsTo
     {
-        return $this->belongsTo(DeliveryPerson::class);
+        return $this->belongsTo(DeliveryPerson::class)->withTrashed();
     }
 
     public function product(): BelongsTo
     {
-        return $this->belongsTo(Product::class);
+        return $this->belongsTo(Product::class)->withTrashed();
     }
 
     public function variant(): BelongsTo

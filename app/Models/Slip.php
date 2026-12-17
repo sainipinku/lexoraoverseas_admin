@@ -16,6 +16,8 @@ class Slip extends Model
         'slip_number',
         'receipt_id',
         'house_id',
+        'department_id',
+        'location_name',
         'product_id',
         'product_variant_id',
         'colour_id',
@@ -65,9 +67,14 @@ class Slip extends Model
         return $this->belongsTo(House::class)->withTrashed();
     }
 
+    public function department(): BelongsTo
+    {
+        return $this->belongsTo(Department::class)->withTrashed();
+    }
+
     public function product(): BelongsTo
     {
-        return $this->belongsTo(Product::class);
+        return $this->belongsTo(Product::class)->withTrashed();
     }
 
     public function variant(): BelongsTo

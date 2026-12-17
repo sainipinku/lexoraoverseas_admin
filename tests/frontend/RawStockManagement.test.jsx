@@ -117,12 +117,12 @@ describe('Raw Stock manual Add, Edit, and Clear/Delete actions with RBAC flags',
     expect(within(house2Row).queryByRole('button', { name: /^EDIT$/i })).not.toBeInTheDocument();
     expect(within(house2Row).queryByRole('button', { name: /^DELETE$/i })).not.toBeInTheDocument();
 
-    // 1. Add Stock modal
+    // 1. Add Stock modal (Reference input removed; backend auto-generates MAN-xxxx)
     fireEvent.click(screen.getByRole('button', { name: /\+ ADD STOCK/i }));
     const addDialog = screen.getByText(/Add Raw Stock/i).closest('.sd-card');
+    expect(within(addDialog).queryByLabelText(/Reference/i)).not.toBeInTheDocument();
     fireEvent.change(within(addDialog).getByLabelText(/Qty/i), { target: { value: '12' } });
     fireEvent.change(within(addDialog).getByLabelText(/Weight \(kg\)/i), { target: { value: '125.5' } });
-    fireEvent.change(within(addDialog).getByLabelText(/Reference/i), { target: { value: 'OPEN-9' } });
     fireEvent.change(within(addDialog).getByLabelText(/Reason \*/i), { target: { value: 'Manual floor entry' } });
     fireEvent.click(within(addDialog).getByRole('button', { name: /SAVE STOCK/i }));
 
@@ -135,7 +135,6 @@ describe('Raw Stock manual Add, Edit, and Clear/Delete actions with RBAC flags',
         colour_id: 1000,
         qty: '12',
         weight: '125.5',
-        reference_code: 'OPEN-9',
         reason: 'Manual floor entry',
       }),
       expect.any(Object)

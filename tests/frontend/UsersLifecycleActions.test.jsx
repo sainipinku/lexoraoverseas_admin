@@ -136,6 +136,7 @@ describe('Users table activate, deactivate, soft delete and restore actions', ()
 
     const row = screen.getByText('Deleted Person').closest('tr');
     expect(within(row).getByText('Deleted')).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: /RESET PASSWORD/i })).not.toBeInTheDocument();
 
     fireEvent.click(within(row).getByRole('button', { name: /RESTORE/i }));
     expect(router.post).toHaveBeenCalledWith(
@@ -158,9 +159,69 @@ describe('Users table activate, deactivate, soft delete and restore actions', ()
     expect(actionsRow).not.toHaveClass('flex-wrap');
 
     const buttons = within(actionsCell).getAllByRole('button');
-    expect(buttons).toHaveLength(3);
+    expect(buttons).toHaveLength(4);
     buttons.forEach((btn) => {
       expect(btn).toHaveClass('whitespace-nowrap');
     });
+  });
+
+  test('Reset Password button opens modal and submits new password for target user', () => {
+    render(<Users users={sampleUsers} filters={{}} departments={[]} roles={[]} />);
+
+    const table = screen.getByRole('table');
+    const adminRow = within(table).getByText('Anil Rao').closest('tr');
+
+    fireEvent.click(within(adminRow).getByRole('button', { name: /RESET PASSWORD/i }));
+
+    expect(screen.getByRole('heading', { name: /Reset Password/i })).toBeInTheDocument();
+    expect(screen.getByText(/Set a new password for/i)).toHaveTextContent('Anil Rao (anil.rao)');
+
+    const passwordInput = screen.getByLabelText(/New Password/i);
+    expect(passwordInput).toHaveAttribute('type', 'password');
+    expect(passwordInput).toHaveAttribute('minLength', '8');
+    expect(passwordInput).toBeRequired();
+
+    fireEvent.click(screen.getByRole('button', { name: /Show password/i }));
+    expect(passwordInput).toHaveAttribute('type', 'text');
+
+    fireEvent.change(passwordInput, { target: { value: 'StrongPass99' } });
+    fireEvent.click(screen.getByRole('button', { name: /SAVE PASSWORD/i }));
+
+    expect(router.post).toHaveBeenCalledWith(
+      '/people/users/2/reset-password',
+      { password: 'StrongPass99' },
+      expect.objectContaining({
+        preserveScroll: true,
+        onSuccess: expect.any(Function),
+      })
+    );
+  });
+
+  test('Reset Password modal cancels cleanly without submitting and is hidden for deleted users', () => {
+    render(<Users users={sampleUsers} filters={{}} departments={[]} roles={[]} />);
+
+    const table = screen.getByRole('table');
+    const selfRow = within(table).getByText('Neha Joshi').closest('tr');
+    const resetBtn = within(selfRow).getByRole('button', { name: /RESET PASSWORD/i });
+    expect(resetBtn).not.toBeDisabled();
+
+    fireEvent.click(resetBtn);
+    expect(screen.getByRole('heading', { name: /Reset Password/i })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/New Password/i), { target: { value: 'TempPass123' } });
+    fireEvent.click(screen.getByRole('button', { name: /CANCEL/i }));
+
+    expect(screen.queryByRole('heading', { name: /Reset Password/i })).not.toBeInTheDocument();
+    expect(router.post).not.toHaveBeenCalled();
+  });
+
+  test('hides + ADD USER and row management buttons when canManage is false', () => {
+    render(<Users users={sampleUsers} filters={{}} departments={[]} roles={[]} canManage={false} />);
+
+    expect(screen.queryByRole('button', { name: /\+ ADD USER/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /DEACTIVATE/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /EDIT/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /RESET PASSWORD/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /DELETE/i })).not.toBeInTheDocument();
   });
 });

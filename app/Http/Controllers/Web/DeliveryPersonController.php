@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Enums\PermissionKey;
 use App\Http\Controllers\Controller;
 use App\Models\DeliveryPerson;
 use App\Models\House;
 use App\Models\Transfer;
 use App\Rules\PhoneNumber;
 use App\Services\Audit\AuditLogger;
+use App\Services\Auth\PermissionService;
 use App\Services\Cache\StockDeskCacheService;
 use App\Support\SqlSearch;
 use Illuminate\Http\RedirectResponse;
@@ -17,10 +19,12 @@ use Inertia\Response;
 
 class DeliveryPersonController extends Controller
 {
-    public function index(Request $request): Response
+    public function index(Request $request, PermissionService $permissions): Response
     {
         $search = trim((string) $request->query('search', ''));
         $status = $request->query('status');
+        $selectedHouseId = $request->session()->get('selected_house_id');
+        $houseInt = $selectedHouseId ? (int) $selectedHouseId : null;
 
         $people = DeliveryPerson::query()
             ->with([
@@ -31,6 +35,7 @@ class DeliveryPersonController extends Controller
                 SqlSearch::applyLike($sub, 'name', $search);
                 SqlSearch::applyOrLike($sub, 'phone', $search);
             }))
+            ->when($status === 'deleted', fn ($q) => $q->onlyTrashed())
             ->when($status === 'active', fn ($q) => $q->where('is_active', true))
             ->when($status === 'inactive', fn ($q) => $q->where('is_active', false))
             ->orderBy('name')
@@ -42,6 +47,7 @@ class DeliveryPersonController extends Controller
                 'phone' => $p->phone,
                 'vehicle_number' => $p->vehicle_number,
                 'is_active' => $p->is_active,
+                'is_deleted' => $p->trashed(),
                 'house_ids' => $p->houses->pluck('id')->values()->all(),
                 'houses_label' => $p->houses->pluck('name')->join(', '),
                 'recent_deliveries' => $p->transfers->map(fn (Transfer $t) => [
@@ -57,11 +63,13 @@ class DeliveryPersonController extends Controller
 
         return Inertia::render('Masters/DeliveryPersons', [
             'deliveryPersons' => $people,
+            'deletedCount' => DeliveryPerson::onlyTrashed()->count(),
             'houses' => House::query()->orderBy('id')->get(['id', 'name']),
             'filters' => [
                 'search' => $search,
                 'status' => $status,
             ],
+            'canManage' => $permissions->hasEffectivePermission($request->user(), PermissionKey::ManageDeliveryPersons, $houseInt),
         ]);
     }
 
@@ -129,5 +137,75 @@ class DeliveryPersonController extends Controller
         $cache->invalidate('masters');
 
         return $this->backWithSuccess('delivery_persons.updated', ['name' => $deliveryPerson->name]);
+    }
+
+    public function toggleStatus(Request $request, DeliveryPerson $deliveryPerson, AuditLogger $audit, StockDeskCacheService $cache): RedirectResponse
+    {
+        $validated = $request->validate([
+            'is_active' => ['nullable', 'boolean'],
+        ]);
+
+        $nextActive = array_key_exists('is_active', $validated) && $validated['is_active'] !== null
+            ? (bool) $validated['is_active']
+            : ! $deliveryPerson->is_active;
+
+        $before = ['is_active' => $deliveryPerson->is_active];
+        $deliveryPerson->update(['is_active' => $nextActive]);
+
+        $verb = $nextActive ? 'activated' : 'deactivated';
+        $audit->log(
+            actor: $request->user(),
+            action: $nextActive ? 'activated_delivery_person' : 'deactivated_delivery_person',
+            recordType: 'delivery_person',
+            recordId: $deliveryPerson->id,
+            recordLabel: $deliveryPerson->name,
+            summary: sprintf('%s %s delivery person %s', $request->user()->name, $verb, $deliveryPerson->name),
+            beforeValues: $before,
+            afterValues: ['is_active' => $nextActive],
+        );
+
+        $cache->invalidate('masters');
+
+        return $this->backWithSuccess('delivery_persons.toggled', ['name' => $deliveryPerson->name, 'verb' => $verb]);
+    }
+
+    public function destroy(Request $request, DeliveryPerson $deliveryPerson, AuditLogger $audit, StockDeskCacheService $cache): RedirectResponse
+    {
+        $deliveryPerson->delete();
+
+        $audit->log(
+            actor: $request->user(),
+            action: 'deleted_delivery_person',
+            recordType: 'delivery_person',
+            recordId: $deliveryPerson->id,
+            recordLabel: $deliveryPerson->name,
+            summary: sprintf('%s soft-deleted delivery person %s', $request->user()->name, $deliveryPerson->name),
+        );
+
+        $cache->invalidate('masters');
+
+        return $this->backWithSuccess('delivery_persons.soft_deleted', ['name' => $deliveryPerson->name]);
+    }
+
+    public function restore(Request $request, DeliveryPerson $deliveryPerson, AuditLogger $audit, StockDeskCacheService $cache): RedirectResponse
+    {
+        if (! $deliveryPerson->trashed()) {
+            return $this->backWithSuccess('delivery_persons.already_active', ['name' => $deliveryPerson->name]);
+        }
+
+        $deliveryPerson->restore();
+
+        $audit->log(
+            actor: $request->user(),
+            action: 'restored_delivery_person',
+            recordType: 'delivery_person',
+            recordId: $deliveryPerson->id,
+            recordLabel: $deliveryPerson->name,
+            summary: sprintf('%s restored delivery person %s', $request->user()->name, $deliveryPerson->name),
+        );
+
+        $cache->invalidate('masters');
+
+        return $this->backWithSuccess('delivery_persons.restored', ['name' => $deliveryPerson->name]);
     }
 }

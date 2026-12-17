@@ -4,6 +4,8 @@ namespace App\Services\Inventory;
 
 use App\Enums\DepartmentCode;
 use App\Enums\LedgerEntryType;
+use App\Enums\ProductStage;
+use App\Enums\StockBucket;
 use App\Models\House;
 use App\Models\Slip;
 use App\Models\StockLedgerEntry;
@@ -36,6 +38,10 @@ class StockLedgerService
         User $actor,
         ?string $reason = null,
         string $floor = DepartmentCode::BottomFloor->value,
+        ?int $departmentId = null,
+        ?string $locationName = null,
+        string $stockBucket = StockBucket::Raw->value,
+        ?float $unitCost = null,
     ): StockLedgerEntry {
         $entry = DB::transaction(function () use (
             $houseId,
@@ -50,7 +56,11 @@ class StockLedgerService
             $referenceCode,
             $actor,
             $reason,
-            $floor
+            $floor,
+            $departmentId,
+            $locationName,
+            $stockBucket,
+            $unitCost
         ): StockLedgerEntry {
             House::query()->whereKey($houseId)->lockForUpdate()->first();
 
@@ -68,6 +78,10 @@ class StockLedgerService
                 actor: $actor,
                 reason: $reason,
                 floor: $floor,
+                departmentId: $departmentId,
+                locationName: $locationName,
+                stockBucket: $stockBucket,
+                unitCost: $unitCost,
             );
         });
 
@@ -87,6 +101,9 @@ class StockLedgerService
         string $reason,
         User $actor,
         string $floor = DepartmentCode::BottomFloor->value,
+        ?int $departmentId = null,
+        ?string $locationName = null,
+        string $stockBucket = StockBucket::Raw->value,
     ): StockLedgerEntry {
         $trimmedReason = $this->requireManualReason($reason);
 
@@ -94,7 +111,7 @@ class StockLedgerService
             throw new InvalidArgumentException(AppMessage::get('stock.zero_delta'));
         }
 
-        $current = $this->currentRawStockWeight($houseId, $productId, $variantId, $colourId);
+        $current = $this->currentStockWeight($houseId, $productId, $variantId, $colourId, $stockBucket, $departmentId);
         if ($current + $weightDelta < -0.001) {
             throw new InvalidArgumentException(AppMessage::get('stock.negative_balance'));
         }
@@ -113,6 +130,9 @@ class StockLedgerService
             actor: $actor,
             reason: $trimmedReason,
             floor: $floor,
+            departmentId: $departmentId,
+            locationName: $locationName,
+            stockBucket: $stockBucket,
         );
 
         $this->audit->log(
@@ -144,6 +164,9 @@ class StockLedgerService
         string $reason,
         User $actor,
         string $floor = DepartmentCode::BottomFloor->value,
+        ?int $departmentId = null,
+        ?string $locationName = null,
+        string $stockBucket = StockBucket::Raw->value,
     ): StockLedgerEntry {
         $trimmedReason = $this->requireManualReason($reason);
         $roundedWeight = round($weight, 3);
@@ -162,7 +185,10 @@ class StockLedgerService
             $referenceCode,
             $trimmedReason,
             $actor,
-            $floor
+            $floor,
+            $departmentId,
+            $locationName,
+            $stockBucket
         ): StockLedgerEntry {
             House::query()->whereKey($houseId)->lockForUpdate()->firstOrFail();
 
@@ -185,6 +211,9 @@ class StockLedgerService
                 actor: $actor,
                 reason: $trimmedReason,
                 floor: $floor,
+                departmentId: $departmentId,
+                locationName: $locationName,
+                stockBucket: $stockBucket,
             );
 
             $this->audit->log(
@@ -220,6 +249,9 @@ class StockLedgerService
         string $reason,
         User $actor,
         string $floor = DepartmentCode::BottomFloor->value,
+        ?int $departmentId = null,
+        ?string $locationName = null,
+        string $stockBucket = StockBucket::Raw->value,
     ): StockLedgerEntry {
         $trimmedReason = $this->requireManualReason($reason);
         $roundedTargetWeight = round($targetWeight, 3);
@@ -237,11 +269,14 @@ class StockLedgerService
             $roundedTargetWeight,
             $trimmedReason,
             $actor,
-            $floor
+            $floor,
+            $departmentId,
+            $locationName,
+            $stockBucket
         ): StockLedgerEntry {
             House::query()->whereKey($houseId)->lockForUpdate()->firstOrFail();
 
-            ['qty' => $currentQty, 'weight' => $currentWeight] = $this->comboBalance($houseId, $productId, $variantId, $colourId);
+            ['qty' => $currentQty, 'weight' => $currentWeight] = $this->comboBalance($houseId, $productId, $variantId, $colourId, $stockBucket, $departmentId, $locationName);
             $qtyDelta = $targetQty - $currentQty;
             $weightDelta = round($roundedTargetWeight - $currentWeight, 3);
 
@@ -264,6 +299,9 @@ class StockLedgerService
                 actor: $actor,
                 reason: $trimmedReason,
                 floor: $floor,
+                departmentId: $departmentId,
+                locationName: $locationName,
+                stockBucket: $stockBucket,
             );
 
             $this->audit->log(
@@ -301,6 +339,9 @@ class StockLedgerService
         string $reason,
         User $actor,
         string $floor = DepartmentCode::BottomFloor->value,
+        ?int $departmentId = null,
+        ?string $locationName = null,
+        string $stockBucket = StockBucket::Raw->value,
     ): StockLedgerEntry {
         $trimmedReason = $this->requireManualReason($reason);
 
@@ -311,11 +352,14 @@ class StockLedgerService
             $colourId,
             $trimmedReason,
             $actor,
-            $floor
+            $floor,
+            $departmentId,
+            $locationName,
+            $stockBucket
         ): StockLedgerEntry {
             House::query()->whereKey($houseId)->lockForUpdate()->firstOrFail();
 
-            ['qty' => $currentQty, 'weight' => $currentWeight] = $this->comboBalance($houseId, $productId, $variantId, $colourId);
+            ['qty' => $currentQty, 'weight' => $currentWeight] = $this->comboBalance($houseId, $productId, $variantId, $colourId, $stockBucket, $departmentId, $locationName);
             if ($currentQty === 0 && abs($currentWeight) < 0.001) {
                 throw new InvalidArgumentException(AppMessage::get('stock.already_zero'));
             }
@@ -338,6 +382,9 @@ class StockLedgerService
                 actor: $actor,
                 reason: $trimmedReason,
                 floor: $floor,
+                departmentId: $departmentId,
+                locationName: $locationName,
+                stockBucket: $stockBucket,
             );
 
             $this->audit->log(
@@ -369,11 +416,24 @@ class StockLedgerService
 
     public function currentRawStockWeight(int $houseId, int $productId, int $variantId, int $colourId): float
     {
+        return $this->currentStockWeight($houseId, $productId, $variantId, $colourId, StockBucket::Raw->value);
+    }
+
+    public function currentStockWeight(
+        int $houseId,
+        int $productId,
+        int $variantId,
+        int $colourId,
+        string $stockBucket = StockBucket::Raw->value,
+        ?int $departmentId = null,
+    ): float {
         $sum = StockLedgerEntry::query()
             ->where('house_id', $houseId)
             ->where('product_id', $productId)
             ->where('product_variant_id', $variantId)
             ->where('colour_id', $colourId)
+            ->where('stock_bucket', $stockBucket)
+            ->when($departmentId !== null, fn ($q) => $q->where('department_id', $departmentId))
             ->sum('weight_delta');
 
         return round((float) $sum, 3);
@@ -424,57 +484,102 @@ class StockLedgerService
     {
         $query = StockLedgerEntry::query()
             ->join('houses', 'houses.id', '=', 'stock_ledger_entries.house_id')
+            ->leftJoin('departments', 'departments.id', '=', 'stock_ledger_entries.department_id')
             ->join('products', 'products.id', '=', 'stock_ledger_entries.product_id')
             ->join('product_variants', 'product_variants.id', '=', 'stock_ledger_entries.product_variant_id')
             ->join('product_variant_colours', 'product_variant_colours.id', '=', 'stock_ledger_entries.colour_id')
             ->selectRaw('
                 stock_ledger_entries.house_id,
                 houses.name as house_name,
+                stock_ledger_entries.department_id,
+                departments.name as department_name,
+                stock_ledger_entries.floor,
+                stock_ledger_entries.location_name,
+                stock_ledger_entries.stock_bucket,
                 stock_ledger_entries.product_id,
                 products.name as product_name,
                 products.code as product_code,
+                products.agreed_identifier,
+                products.product_stage,
                 products.counting_unit,
+                products.cost_rate as product_cost_rate,
                 stock_ledger_entries.product_variant_id,
                 product_variants.name as variant_name,
                 stock_ledger_entries.colour_id,
                 product_variant_colours.name as colour_name,
+                product_variant_colours.sku_code,
+                product_variant_colours.cost_rate as colour_cost_rate,
                 COALESCE(SUM(stock_ledger_entries.qty_delta), 0) as qty,
                 COALESCE(SUM(stock_ledger_entries.weight_delta), 0) as weight
             ')
             ->when($filters['house_id'] ?? null, fn ($q, $v) => $q->where('stock_ledger_entries.house_id', $v))
+            ->when($filters['department_id'] ?? null, fn ($q, $v) => $q->where('stock_ledger_entries.department_id', $v))
+            ->when($filters['location_name'] ?? null, fn ($q, $v) => $q->where('stock_ledger_entries.location_name', $v))
+            ->when($filters['stock_bucket'] ?? null, fn ($q, $v) => $q->where('stock_ledger_entries.stock_bucket', $v))
+            ->when($filters['product_stage'] ?? null, fn ($q, $v) => $q->where('products.product_stage', $v))
             ->when($filters['product_id'] ?? null, fn ($q, $v) => $q->where('stock_ledger_entries.product_id', $v))
             ->when($filters['variant_id'] ?? null, fn ($q, $v) => $q->where('stock_ledger_entries.product_variant_id', $v))
             ->when($filters['colour_id'] ?? null, fn ($q, $v) => $q->where('stock_ledger_entries.colour_id', $v))
             ->groupBy([
                 'stock_ledger_entries.house_id',
                 'houses.name',
+                'stock_ledger_entries.department_id',
+                'departments.name',
+                'stock_ledger_entries.floor',
+                'stock_ledger_entries.location_name',
+                'stock_ledger_entries.stock_bucket',
                 'stock_ledger_entries.product_id',
                 'products.name',
                 'products.code',
+                'products.agreed_identifier',
+                'products.product_stage',
                 'products.counting_unit',
+                'products.cost_rate',
                 'stock_ledger_entries.product_variant_id',
                 'product_variants.name',
                 'stock_ledger_entries.colour_id',
                 'product_variant_colours.name',
+                'product_variant_colours.sku_code',
+                'product_variant_colours.cost_rate',
             ])
             ->havingRaw('COALESCE(SUM(stock_ledger_entries.weight_delta), 0) != 0 OR COALESCE(SUM(stock_ledger_entries.qty_delta), 0) != 0')
             ->orderBy('houses.name')
             ->orderBy('products.name');
 
-        return $query->get()->map(fn ($row) => [
-            'house_id' => (int) $row->house_id,
-            'house_name' => $row->house_name,
-            'product_id' => (int) $row->product_id,
-            'product_name' => $row->product_name,
-            'product_code' => $row->product_code,
-            'counting_unit' => $row->counting_unit,
-            'product_variant_id' => (int) $row->product_variant_id,
-            'variant_name' => $row->variant_name,
-            'colour_id' => (int) $row->colour_id,
-            'colour_name' => $row->colour_name,
-            'qty' => (int) $row->qty,
-            'weight' => round((float) $row->weight, 3),
-        ]);
+        return $query->get()->map(function ($row) {
+            $stageVal = $row->product_stage instanceof ProductStage ? $row->product_stage->value : (string) ($row->product_stage ?? ProductStage::RawMaterial->value);
+            $stageEnum = ProductStage::tryFrom($stageVal);
+            $bucketVal = $row->stock_bucket instanceof StockBucket ? $row->stock_bucket->value : (string) ($row->stock_bucket ?? StockBucket::Raw->value);
+            $bucketEnum = StockBucket::tryFrom($bucketVal);
+            $deptLabel = $row->department_name ?: (DepartmentCode::tryFrom((string) $row->floor)?->label() ?? 'All');
+            $costRate = $row->colour_cost_rate !== null ? (float) $row->colour_cost_rate : (float) ($row->product_cost_rate ?? 0);
+
+            return [
+                'house_id' => (int) $row->house_id,
+                'house_name' => $row->house_name,
+                'department_id' => $row->department_id ? (int) $row->department_id : null,
+                'department_name' => $deptLabel,
+                'floor' => $row->floor,
+                'location_name' => $row->location_name,
+                'stock_bucket' => $bucketVal ?: StockBucket::Raw->value,
+                'stock_bucket_label' => $bucketEnum?->label() ?? 'Raw Stock',
+                'product_id' => (int) $row->product_id,
+                'product_name' => $row->product_name,
+                'product_code' => $row->product_code,
+                'agreed_identifier' => $row->agreed_identifier,
+                'product_stage' => $stageVal,
+                'product_stage_label' => $stageEnum?->label() ?? 'Raw Material',
+                'counting_unit' => $row->counting_unit,
+                'cost_rate' => round($costRate, 2),
+                'product_variant_id' => (int) $row->product_variant_id,
+                'variant_name' => $row->variant_name,
+                'colour_id' => (int) $row->colour_id,
+                'colour_name' => $row->colour_name,
+                'sku_code' => $row->sku_code,
+                'qty' => (int) $row->qty,
+                'weight' => round((float) $row->weight, 3),
+            ];
+        });
     }
 
     private function requireManualReason(string $reason): string
@@ -490,14 +595,24 @@ class StockLedgerService
     /**
      * @return array{qty: int, weight: float}
      */
-    private function comboBalance(int $houseId, int $productId, int $variantId, int $colourId): array
-    {
+    private function comboBalance(
+        int $houseId,
+        int $productId,
+        int $variantId,
+        int $colourId,
+        string $stockBucket = StockBucket::Raw->value,
+        ?int $departmentId = null,
+        ?string $locationName = null,
+    ): array {
         $totals = StockLedgerEntry::query()
             ->selectRaw('COALESCE(SUM(qty_delta), 0) as qty, COALESCE(SUM(weight_delta), 0) as weight')
             ->where('house_id', $houseId)
             ->where('product_id', $productId)
             ->where('product_variant_id', $variantId)
             ->where('colour_id', $colourId)
+            ->where('stock_bucket', $stockBucket)
+            ->when($departmentId !== null, fn ($q) => $q->where('department_id', $departmentId))
+            ->when($locationName !== null && $locationName !== '', fn ($q) => $q->where('location_name', $locationName))
             ->first();
 
         return [
@@ -520,6 +635,10 @@ class StockLedgerService
         User $actor,
         ?string $reason,
         string $floor,
+        ?int $departmentId = null,
+        ?string $locationName = null,
+        string $stockBucket = StockBucket::Raw->value,
+        ?float $unitCost = null,
     ): StockLedgerEntry {
         $currentHouseTotal = (float) StockLedgerEntry::query()
             ->where('house_id', $houseId)
@@ -531,6 +650,9 @@ class StockLedgerService
         return StockLedgerEntry::query()->create([
             'house_id' => $houseId,
             'floor' => $floor,
+            'department_id' => $departmentId,
+            'location_name' => $locationName ?: null,
+            'stock_bucket' => $stockBucket,
             'product_id' => $productId,
             'product_variant_id' => $variantId,
             'colour_id' => $colourId,
@@ -538,6 +660,7 @@ class StockLedgerService
             'qty_delta' => $qtyDelta,
             'weight_delta' => $roundedDelta,
             'running_balance_weight' => $runningBalance,
+            'unit_cost' => $unitCost,
             'reference_type' => $referenceType,
             'reference_id' => $referenceId,
             'reference_code' => $referenceCode,

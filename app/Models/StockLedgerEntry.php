@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\LedgerEntryType;
+use App\Enums\StockBucket;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -17,6 +18,9 @@ class StockLedgerEntry extends Model
     protected $fillable = [
         'house_id',
         'floor',
+        'department_id',
+        'location_name',
+        'stock_bucket',
         'product_id',
         'product_variant_id',
         'colour_id',
@@ -24,6 +28,7 @@ class StockLedgerEntry extends Model
         'qty_delta',
         'weight_delta',
         'running_balance_weight',
+        'unit_cost',
         'reference_type',
         'reference_id',
         'reference_code',
@@ -36,9 +41,11 @@ class StockLedgerEntry extends Model
     {
         return [
             'entry_type' => LedgerEntryType::class,
+            'stock_bucket' => StockBucket::class,
             'qty_delta' => 'integer',
             'weight_delta' => 'decimal:3',
             'running_balance_weight' => 'decimal:3',
+            'unit_cost' => 'decimal:2',
             'occurred_at' => 'datetime',
             'created_at' => 'datetime',
         ];
@@ -60,9 +67,14 @@ class StockLedgerEntry extends Model
         return $this->belongsTo(House::class)->withTrashed();
     }
 
+    public function department(): BelongsTo
+    {
+        return $this->belongsTo(Department::class)->withTrashed();
+    }
+
     public function product(): BelongsTo
     {
-        return $this->belongsTo(Product::class);
+        return $this->belongsTo(Product::class)->withTrashed();
     }
 
     public function variant(): BelongsTo

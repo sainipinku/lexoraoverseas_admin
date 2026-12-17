@@ -3,11 +3,13 @@ import { Head, router, usePage } from '@inertiajs/react';
 import AppShell from '@/Layouts/AppShell';
 import { SdBadge, SdButton, SdCard, SdInput, SdModal, SdPageHeader, SdPagination, SdPhoneInput, SdSearchInput, SdSelect } from '@/components/ui/SdComponents';
 
-export default function DeliveryPersons({ deliveryPersons, houses = [], filters = {} }) {
+export default function DeliveryPersons({ deliveryPersons, deletedCount = 0, houses = [], filters = {}, canManage = true }) {
+  const isDeletedView = filters.status === 'deleted';
   const [search, setSearch] = useState(filters.search || '');
   const [selectedProfile, setSelectedProfile] = useState(deliveryPersons?.data?.[0] || null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [form, setForm] = useState({ name: '', phone: '', vehicle_number: '', house_ids: [], is_active: true });
   const errors = usePage().props?.errors || {};
 
@@ -52,6 +54,24 @@ export default function DeliveryPersons({ deliveryPersons, houses = [], filters 
     }
   };
 
+  const handleToggleStatus = (p) => {
+    router.patch(`/masters/delivery-persons/${p.id}/status`, { is_active: !p.is_active }, { preserveScroll: true });
+  };
+
+  const handleConfirmDelete = () => {
+    if (!deleteTarget) return;
+    router.delete(`/masters/delivery-persons/${deleteTarget.id}`, {
+      preserveScroll: true,
+      onFinish: () => setDeleteTarget(null),
+    });
+  };
+
+  const handleRestore = (p) => {
+    router.post(`/masters/delivery-persons/${p.id}/restore`, {}, { preserveScroll: true });
+  };
+
+  const actionBtnClass = 'whitespace-nowrap px-3 py-1 text-[11px]';
+
   return (
     <AppShell breadcrumb="MASTERS / DELIVERY PERSONS">
       <Head title="Delivery Persons" />
@@ -60,7 +80,20 @@ export default function DeliveryPersons({ deliveryPersons, houses = [], filters 
         tag="Masters"
         subtitle="People who carry material between places."
         actions={
-          <SdButton variant="saffron" size="md" onClick={openCreate}>+ ADD DELIVERY PERSON</SdButton>
+          canManage ? (
+            <div className="flex flex-wrap items-center gap-2.5">
+              {isDeletedView ? (
+                <SdButton type="button" variant="white" size="md" onClick={() => applyFilter({ status: null })}>
+                  ALL DELIVERY PERSONS
+                </SdButton>
+              ) : deletedCount > 0 ? (
+                <SdButton type="button" variant="white" size="md" onClick={() => applyFilter({ status: 'deleted' })}>
+                  DELETED ({deletedCount})
+                </SdButton>
+              ) : null}
+              <SdButton variant="saffron" size="md" onClick={openCreate}>+ ADD DELIVERY PERSON</SdButton>
+            </div>
+          ) : null
         }
       />
 
@@ -76,6 +109,7 @@ export default function DeliveryPersons({ deliveryPersons, houses = [], filters 
           <option value="">Status</option>
           <option value="active">Active</option>
           <option value="inactive">Inactive</option>
+          <option value="deleted">Deleted</option>
         </SdSelect>
       </div>
 
@@ -99,11 +133,44 @@ export default function DeliveryPersons({ deliveryPersons, houses = [], filters 
                 <td className="px-4 py-3.5">{p.vehicle_number}</td>
                 <td className="px-4 py-3.5">{p.houses_label || 'None'}</td>
                 <td className="px-4 py-3.5">
-                  <SdBadge tone={p.is_active ? 'mint' : 'blush'}>{p.is_active ? 'Active' : 'Inactive'}</SdBadge>
+                  {p.is_deleted ? (
+                    <SdBadge tone="blush">Deleted</SdBadge>
+                  ) : p.is_active ? (
+                    <SdBadge tone="mint">Active</SdBadge>
+                  ) : (
+                    <SdBadge tone="amber">Inactive</SdBadge>
+                  )}
                 </td>
-                <td className="px-5 py-3.5 text-right space-x-2">
-                  <SdButton variant="white" size="sm" onClick={() => setSelectedProfile(p)}>VIEW PROFILE</SdButton>
-                  <SdButton variant="white" size="sm" onClick={() => openEdit(p)}>EDIT</SdButton>
+                <td className="px-5 py-3.5 text-right">
+                  <div className="inline-flex flex-nowrap items-center justify-end gap-2">
+                    <SdButton variant="white" size="sm" className={actionBtnClass} onClick={() => setSelectedProfile(p)}>
+                      VIEW PROFILE
+                    </SdButton>
+                    {canManage && (
+                      p.is_deleted ? (
+                        <SdButton variant="emerald" size="sm" className={actionBtnClass} onClick={() => handleRestore(p)}>
+                          RESTORE
+                        </SdButton>
+                      ) : (
+                        <>
+                          <SdButton variant="white" size="sm" className={actionBtnClass} onClick={() => openEdit(p)}>
+                            EDIT
+                          </SdButton>
+                          <SdButton
+                            variant={p.is_active ? 'white' : 'emerald'}
+                            size="sm"
+                            className={actionBtnClass}
+                            onClick={() => handleToggleStatus(p)}
+                          >
+                            {p.is_active ? 'DEACTIVATE' : 'ACTIVATE'}
+                          </SdButton>
+                          <SdButton variant="crimson" size="sm" className={actionBtnClass} onClick={() => setDeleteTarget(p)}>
+                            DELETE
+                          </SdButton>
+                        </>
+                      )
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}
@@ -178,6 +245,16 @@ export default function DeliveryPersons({ deliveryPersons, houses = [], filters 
             <SdButton type="submit" variant="emerald" size="sm">SAVE</SdButton>
           </div>
         </form>
+      </SdModal>
+
+      <SdModal open={Boolean(deleteTarget)} onClose={() => setDeleteTarget(null)} title="Delete Delivery Person">
+        <p className="font-mono text-xs text-[#111916]">
+          Move <strong>{deleteTarget?.name}</strong> to deleted delivery persons? Past receipts and transfer memos stay linked.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <SdButton type="button" variant="white" size="sm" onClick={() => setDeleteTarget(null)}>CANCEL</SdButton>
+          <SdButton type="button" variant="crimson" size="sm" onClick={handleConfirmDelete}>CONFIRM DELETE</SdButton>
+        </div>
       </SdModal>
     </AppShell>
   );

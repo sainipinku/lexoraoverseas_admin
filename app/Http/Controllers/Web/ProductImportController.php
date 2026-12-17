@@ -3,10 +3,13 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use App\Models\Department;
+use App\Models\House;
 use App\Models\ImportBatch;
 use App\Models\User;
 use App\Services\Masters\ProductExcelImportService;
 use App\Support\AppMessage;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
@@ -25,22 +28,13 @@ class ProductImportController extends Controller
         }
 
         return Inertia::render('Masters/ImportExcel', [
-            'batch' => $batch ? [
-                'id' => $batch->id,
-                'filename' => $batch->filename,
-                'status' => $batch->status,
-                'headers' => $batch->headers ?? [],
-                'column_mapping' => $batch->column_mapping ?? [],
-                'total_rows' => $batch->total_rows,
-                'new_count' => $batch->new_count,
-                'update_count' => $batch->update_count,
-                'problem_count' => $batch->problem_count,
-                'preview_rows' => $batch->preview_payload ?? [],
-            ] : null,
+            'batch' => $batch ? $this->serializeBatch($batch) : null,
+            'houses' => House::query()->where('is_active', true)->orderBy('id')->get(['id', 'name']),
+            'departments' => Department::query()->where('is_active', true)->orderBy('id')->get(['id', 'name']),
         ]);
     }
 
-    public function upload(Request $request, ProductExcelImportService $service): RedirectResponse
+    public function upload(Request $request, ProductExcelImportService $service): RedirectResponse|JsonResponse
     {
         $request->validate([
             'file' => ['required', 'file', 'mimes:xlsx,xls,csv', 'max:10240'],
@@ -49,7 +43,24 @@ class ProductImportController extends Controller
         try {
             $batch = $service->upload($request->file('file'), $request->user());
         } catch (InvalidArgumentException $e) {
+            if ($this->wantsModalJson($request)) {
+                return response()->json([
+                    'message' => $e->getMessage(),
+                    'errors' => ['file' => [$e->getMessage()]],
+                ], 422);
+            }
+
             return $this->backWithError($e->getMessage(), [], 'file');
+        }
+
+        if ($this->wantsModalJson($request)) {
+            return response()->json([
+                'batch' => $this->serializeBatch($batch),
+                'message' => AppMessage::get('product_import.uploaded', [
+                    'filename' => $batch->filename,
+                    'count' => $batch->total_rows,
+                ]),
+            ]);
         }
 
         return $this->routeWithSuccess(
@@ -60,7 +71,7 @@ class ProductImportController extends Controller
         );
     }
 
-    public function preview(Request $request, ImportBatch $batch, ProductExcelImportService $service): RedirectResponse
+    public function preview(Request $request, ImportBatch $batch, ProductExcelImportService $service): RedirectResponse|JsonResponse
     {
         $this->authorizeBatchAccess($request->user(), $batch);
 
@@ -71,9 +82,29 @@ class ProductImportController extends Controller
             'mapping.variant' => ['required', 'string'],
             'mapping.colour' => ['required', 'string'],
             'mapping.unit' => ['nullable', 'string'],
+            'mapping.product_stage' => ['nullable', 'string'],
+            'mapping.agreed_identifier' => ['nullable', 'string'],
+            'mapping.sku_code' => ['nullable', 'string'],
+            'mapping.cost_rate' => ['nullable', 'string'],
+            'mapping.opening_qty' => ['nullable', 'string'],
+            'mapping.opening_weight' => ['nullable', 'string'],
+            'mapping.opening_house' => ['nullable', 'string'],
+            'mapping.opening_department' => ['nullable', 'string'],
+            'mapping.opening_location' => ['nullable', 'string'],
+            'mapping.default_house_id' => ['nullable', 'integer', 'exists:houses,id'],
         ]);
 
         $batch = $service->preview($batch, $validated['mapping']);
+
+        if ($this->wantsModalJson($request)) {
+            return response()->json([
+                'batch' => $this->serializeBatch($batch),
+                'message' => AppMessage::get('product_import.previewed', [
+                    'valid' => $batch->new_count + $batch->update_count,
+                    'problems' => $batch->problem_count,
+                ]),
+            ]);
+        }
 
         return $this->routeWithSuccess(
             'masters.products.import.show',
@@ -86,11 +117,18 @@ class ProductImportController extends Controller
         );
     }
 
-    public function confirm(Request $request, ImportBatch $batch, ProductExcelImportService $service): RedirectResponse
+    public function confirm(Request $request, ImportBatch $batch, ProductExcelImportService $service): RedirectResponse|JsonResponse
     {
         $this->authorizeBatchAccess($request->user(), $batch);
 
         $service->confirm($batch, $request->user());
+
+        if ($this->wantsModalJson($request)) {
+            return response()->json([
+                'batch' => $this->serializeBatch($batch->fresh() ?? $batch),
+                'message' => AppMessage::get('product_import.confirmed'),
+            ]);
+        }
 
         return $this->routeWithSuccess(
             'masters.products.import.show',
@@ -116,5 +154,29 @@ class ProductImportController extends Controller
         if (! $user->isSuperAdmin() && $batch->uploaded_by !== $user->id) {
             abort(403, AppMessage::get('product_import.unauthorized_batch'));
         }
+    }
+
+    private function wantsModalJson(Request $request): bool
+    {
+        return $request->expectsJson() && ! $request->header('X-Inertia');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serializeBatch(ImportBatch $batch): array
+    {
+        return [
+            'id' => $batch->id,
+            'filename' => $batch->filename,
+            'status' => $batch->status,
+            'headers' => $batch->headers ?? [],
+            'column_mapping' => $batch->column_mapping ?? [],
+            'total_rows' => $batch->total_rows,
+            'new_count' => $batch->new_count,
+            'update_count' => $batch->update_count,
+            'problem_count' => $batch->problem_count,
+            'preview_rows' => $batch->preview_payload ?? [],
+        ];
     }
 }

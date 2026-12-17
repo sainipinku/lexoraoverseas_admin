@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Enums\PermissionKey;
 use App\Http\Controllers\Controller;
 use App\Models\Department;
 use App\Models\House;
 use App\Models\User;
 use App\Services\Audit\AuditLogger;
+use App\Services\Auth\PermissionService;
 use App\Services\Cache\StockDeskCacheService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -17,9 +19,11 @@ use Inertia\Response;
 
 class DepartmentController extends Controller
 {
-    public function index(Request $request): Response
+    public function index(Request $request, PermissionService $permissions): Response
     {
         $status = $request->query('status');
+        $selectedHouseId = $request->session()->get('selected_house_id');
+        $houseInt = $selectedHouseId ? (int) $selectedHouseId : null;
 
         $departments = Department::query()
             ->withCount('users as tls_count')
@@ -60,6 +64,7 @@ class DepartmentController extends Controller
             'teamLeaders' => $teamLeaders,
             'houses' => House::query()->where('is_active', true)->orderBy('id')->get(['id', 'name']),
             'filters' => ['status' => $status],
+            'canManage' => $permissions->hasEffectivePermission($request->user(), PermissionKey::ManageDepartments, $houseInt),
         ]);
     }
 

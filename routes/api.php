@@ -24,5 +24,10 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/transfers', [TlOperationController::class, 'transfersIndex']);
         Route::post('/transfers', [TlOperationController::class, 'transfersStore']);
         Route::post('/transfers/{transfer}/confirm', [TlOperationController::class, 'confirmTransfer']);
+        Route::get('/scan/{code}', [TlOperationController::class, 'scanLookup']);
+        Route::get('/cutting-tasks', [TlOperationController::class, 'cuttingTasksIndex']);
+        Route::post('/cutting-tasks', [TlOperationController::class, 'cuttingTasksStore']);
+        Route::post('/cutting-tasks/{cuttingTask}/complete', [TlOperationController::class, 'cuttingTasksComplete']);
+        Route::post('/cutting-tasks/{cuttingTask}/transfer-house-work', [TlOperationController::class, 'cuttingTasksTransferHouseWork']);
     });
 });

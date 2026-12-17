@@ -72,10 +72,20 @@ export default function StockHistory({
       />
 
       {/* Filters */}
-      <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+      <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8">
         <SdSelect wrapperClassName="w-full" value={filters.house_id || ''} onChange={(e) => applyFilter({ house_id: e.target.value || null })}>
           <option value="">House</option>
           {(filterOptions.houses || []).map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
+        </SdSelect>
+
+        <SdSelect wrapperClassName="w-full" value={filters.department_id || ''} onChange={(e) => applyFilter({ department_id: e.target.value || null })}>
+          <option value="">Department</option>
+          {(filterOptions.departments || []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        </SdSelect>
+
+        <SdSelect wrapperClassName="w-full" value={filters.stock_bucket || ''} onChange={(e) => applyFilter({ stock_bucket: e.target.value || null })}>
+          <option value="">Bucket</option>
+          {(filterOptions.buckets || []).map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
         </SdSelect>
 
         <SdSelect wrapperClassName="w-full" value={filters.floor || ''} onChange={(e) => applyFilter({ floor: e.target.value || null })}>
@@ -133,7 +143,8 @@ export default function StockHistory({
               <th className="px-3 py-3.5">Date</th>
               <th className="px-3 py-3.5">Reference</th>
               <th className="px-3 py-3.5">Product</th>
-              <th className="px-3 py-3.5">House</th>
+              <th className="px-3 py-3.5">House / Dept</th>
+              <th className="px-3 py-3.5">Bucket</th>
               <th className="px-3 py-3.5">Type</th>
               <th className="px-3 py-3.5">Weight</th>
               <th className="px-3 py-3.5">Balance</th>
@@ -152,7 +163,11 @@ export default function StockHistory({
                   <td className="px-3 py-3">{entry.date_label}</td>
                   <td className="px-3 py-3 font-semibold">{entry.reference_code}</td>
                   <td className="px-3 py-3">{entry.product_label}</td>
-                  <td className="px-3 py-3">{entry.house_name}</td>
+                  <td className="px-3 py-3 text-xs">
+                    <div>{entry.house_name}</div>
+                    <div className="text-[#5E6E66]">{entry.department_name}{entry.location_name ? ` · ${entry.location_name}` : ''}</div>
+                  </td>
+                  <td className="px-3 py-3 text-xs">{entry.stock_bucket_label || 'Raw Stock'}</td>
                   <td className="px-3 py-3">
                     <SdBadge tone={entryTone(entry.entry_type)}>{entry.entry_type_label}</SdBadge>
                   </td>
@@ -164,7 +179,7 @@ export default function StockHistory({
                 </tr>
                 {entry.reason && (
                   <tr className="bg-[#FAF7F0]/70">
-                    <td colSpan={9} className="px-6 py-1.5 font-mono text-xs text-[#4B5E56]">
+                    <td colSpan={10} className="px-6 py-1.5 font-mono text-xs text-[#4B5E56]">
                       Reason: {entry.reason}
                     </td>
                   </tr>

@@ -2,13 +2,16 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Enums\PermissionKey;
 use App\Enums\SlipStatus;
 use App\Enums\TransferStatus;
+use App\Exceptions\WebPagePermissionDeniedException;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Slip;
 use App\Models\StockLedgerEntry;
 use App\Models\Transfer;
+use App\Services\Auth\PermissionService;
 use App\Services\Cache\StockDeskCacheService;
 use App\Services\Inventory\StockLedgerService;
 use Carbon\Carbon;
@@ -19,21 +22,41 @@ use Inertia\Response;
 
 class DashboardController extends Controller
 {
-    public function index(Request $request, StockDeskCacheService $cache, StockLedgerService $ledger): Response|RedirectResponse
-    {
-        if (! $request->user()) {
+    public function index(
+        Request $request,
+        StockDeskCacheService $cache,
+        StockLedgerService $ledger,
+        PermissionService $permissions,
+    ): Response|RedirectResponse {
+        $user = $request->user();
+        if (! $user) {
             return Inertia::render('Auth/Login');
         }
 
         $houseId = $request->session()->get('selected_house_id');
+        $houseInt = $houseId ? (int) $houseId : null;
+        if (! $permissions->hasEffectivePermission($user, PermissionKey::SeeHome, $houseInt)) {
+            throw new WebPagePermissionDeniedException('Permission denied.');
+        }
+
         $houseKey = $houseId ? (string) $houseId : 'all';
 
+        $searchError = null;
         if ($searchSlip = trim((string) $request->query('find_slip', ''))) {
             $found = Slip::query()
                 ->where('slip_number', ltrim($searchSlip, '#'))
                 ->first();
             if ($found) {
-                return redirect()->route('approvals.show', $found);
+                $canOpenSlip = $permissions->hasPermission($user, PermissionKey::ApproveSlips, $found->house_id)
+                    || $permissions->hasPermission($user, PermissionKey::ApprovePart, $found->house_id);
+
+                if (! $canOpenSlip) {
+                    $searchError = 'You do not have permission to review slips.';
+                } else {
+                    return redirect()->route('approvals.show', $found);
+                }
+            } else {
+                $searchError = "No slip found matching #{$searchSlip}.";
             }
         }
 
@@ -105,7 +128,7 @@ class DashboardController extends Controller
 
         return Inertia::render('Dashboard/Home', [
             ...$payload,
-            'searchError' => $searchSlip ? "No slip found matching #{$searchSlip}." : null,
+            'searchError' => $searchError,
         ]);
     }
 }

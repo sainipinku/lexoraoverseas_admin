@@ -77,6 +77,10 @@ export default function ReviewSlip({ slip }) {
   const approvedPct = net > 0 ? Math.min(100, (approved / net) * 100) : 0;
   const heldPct = net > 0 ? Math.min(100, (held / net) * 100) : 0;
   const rejectedPct = net > 0 ? Math.min(100, (rejected / net) * 100) : 0;
+  const canApproveFull = slip.can_approve_full ?? true;
+  const canApprovePart = slip.can_approve_part ?? true;
+  const canReject = slip.can_reject ?? true;
+  const hasAnyAction = canApproveFull || canApprovePart || canReject;
 
   return (
     <AppShell breadcrumb="APPROVALS / APPROVAL INBOX">
@@ -164,31 +168,39 @@ export default function ReviewSlip({ slip }) {
               <SdBadge tone="mint" className="w-full justify-center py-2">
                 All weight on this slip has been decided.
               </SdBadge>
+            ) : !hasAnyAction ? (
+              <SdBadge tone="blush" className="w-full justify-center py-2">
+                You do not have permission to decide this slip.
+              </SdBadge>
             ) : (
               <>
-                <SdButton
-                  type="button"
-                  variant="emerald"
-                  size="lg"
-                  disabled={processing}
-                  onClick={handleApproveAll}
-                  className="w-full"
-                >
-                  APPROVE (ALL {remaining.toFixed(1)} KG)
-                </SdButton>
+                {canApproveFull && (
+                  <SdButton
+                    type="button"
+                    variant="emerald"
+                    size="lg"
+                    disabled={processing}
+                    onClick={handleApproveAll}
+                    className="w-full"
+                  >
+                    APPROVE (ALL {remaining.toFixed(1)} KG)
+                  </SdButton>
+                )}
 
-                <SdButton
-                  type="button"
-                  variant="saffron"
-                  size="lg"
-                  disabled={processing}
-                  onClick={() => setPanelMode((prev) => (prev === 'part' ? null : 'part'))}
-                  className="w-full"
-                >
-                  APPROVE PART
-                </SdButton>
+                {canApprovePart && (
+                  <SdButton
+                    type="button"
+                    variant="saffron"
+                    size="lg"
+                    disabled={processing}
+                    onClick={() => setPanelMode((prev) => (prev === 'part' ? null : 'part'))}
+                    className="w-full"
+                  >
+                    APPROVE PART
+                  </SdButton>
+                )}
 
-                {panelMode === 'part' && (
+                {canApprovePart && panelMode === 'part' && (
                   <form onSubmit={handleSemiApprove} className="space-y-3 rounded-xl border-2 border-[#111916] bg-[#FFFDF7] p-4">
                     <div className="flex flex-wrap gap-2">
                       {[
@@ -237,18 +249,20 @@ export default function ReviewSlip({ slip }) {
                   </form>
                 )}
 
-                <SdButton
-                  type="button"
-                  variant="crimson"
-                  size="lg"
-                  disabled={processing}
-                  onClick={() => setPanelMode((prev) => (prev === 'reject' ? null : 'reject'))}
-                  className="w-full"
-                >
-                  REJECT
-                </SdButton>
+                {canReject && (
+                  <SdButton
+                    type="button"
+                    variant="crimson"
+                    size="lg"
+                    disabled={processing}
+                    onClick={() => setPanelMode((prev) => (prev === 'reject' ? null : 'reject'))}
+                    className="w-full"
+                  >
+                    REJECT
+                  </SdButton>
+                )}
 
-                {panelMode === 'reject' && (
+                {canReject && panelMode === 'reject' && (
                   <form onSubmit={handleReject} className="space-y-3 rounded-xl border-2 border-[#111916] bg-[#FFF5F7] p-4">
                     <textarea
                       rows={3}

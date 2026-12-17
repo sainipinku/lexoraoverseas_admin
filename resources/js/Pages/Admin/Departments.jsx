@@ -10,6 +10,7 @@ export default function Departments({
   teamLeaders = [],
   houses = [],
   filters = {},
+  canManage = true,
 }) {
   const isDeletedView = filters.status === 'deleted';
   const [deptModal, setDeptModal] = useState(false);
@@ -105,7 +106,7 @@ export default function Departments({
         tag="SuperAdmin only"
         subtitle="Each Team Leader belongs to one department and sees only their own houses."
         actions={
-          isDeletedView ? (
+          !canManage ? null : isDeletedView ? (
             <SdButton type="button" variant="white" size="md" onClick={openAllDepartments}>
               ALL DEPARTMENTS
             </SdButton>
@@ -156,7 +157,7 @@ export default function Departments({
                       <SdBadge tone={badgeTone} className="whitespace-nowrap">{badgeLabel}</SdBadge>
                     </div>
                     <div className="inline-flex flex-nowrap items-center gap-1.5">
-                      {d.is_deleted ? (
+                      {!canManage ? null : d.is_deleted ? (
                         <SdButton
                           type="button"
                           variant="emerald"
@@ -204,9 +205,11 @@ export default function Departments({
             )}
           </div>
 
-          <div className="pt-1">
-            <SdButton variant="white" size="sm" onClick={openDeptCreate}>+ ADD DEPARTMENT</SdButton>
-          </div>
+          {canManage && (
+            <div className="pt-1">
+              <SdButton variant="white" size="sm" onClick={openDeptCreate}>+ ADD DEPARTMENT</SdButton>
+            </div>
+          )}
         </SdCard>
 
         <SdCard className="lg:col-span-7 overflow-x-auto p-0">
@@ -226,7 +229,9 @@ export default function Departments({
                   <td className="whitespace-nowrap px-4 py-3.5">{tl.department_name}</td>
                   <td className="px-4 py-3.5">{tl.houses_label}</td>
                   <td className="whitespace-nowrap px-5 py-3.5 text-right">
-                    <SdButton variant="white" size="sm" className="whitespace-nowrap" onClick={() => openTlLinks(tl)}>EDIT LINKS</SdButton>
+                    {canManage && (
+                      <SdButton variant="white" size="sm" className="whitespace-nowrap" onClick={() => openTlLinks(tl)}>EDIT LINKS</SdButton>
+                    )}
                   </td>
                 </tr>
               ))}

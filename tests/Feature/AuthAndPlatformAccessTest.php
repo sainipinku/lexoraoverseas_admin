@@ -67,10 +67,17 @@ class AuthAndPlatformAccessTest extends TestCase
     {
         $admin = User::factory()->admin()->create();
 
-        $this->actingAs($admin)->get('/people/users')->assertForbidden();
-        $this->actingAs($admin)->get('/people/permissions')->assertForbidden();
-        $this->actingAs($admin)->get('/people/houses')->assertForbidden();
-        $this->actingAs($admin)->get('/people/departments')->assertForbidden();
+        foreach (['/people/users', '/people/permissions', '/people/houses', '/people/departments'] as $uri) {
+            $this->actingAs($admin)
+                ->get($uri)
+                ->assertRedirect(route('home'))
+                ->assertSessionHas('error');
+        }
+
+        $this->actingAs($admin)->post('/people/users', [])->assertForbidden();
+        $this->actingAs($admin)->put('/people/permissions/role', [])->assertForbidden();
+        $this->actingAs($admin)->post('/people/houses', [])->assertForbidden();
+        $this->actingAs($admin)->post('/people/departments', [])->assertForbidden();
     }
 
     public function test_user_cannot_self_approve_slip_via_http(): void

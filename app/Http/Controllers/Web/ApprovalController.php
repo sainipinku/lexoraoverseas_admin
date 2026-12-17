@@ -2,11 +2,14 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Enums\PermissionKey;
 use App\Enums\SlipStatus;
+use App\Exceptions\WebPagePermissionDeniedException;
 use App\Http\Controllers\Controller;
 use App\Models\House;
 use App\Models\Product;
 use App\Models\Slip;
+use App\Services\Auth\PermissionService;
 use App\Services\Cache\StockDeskCacheService;
 use App\Services\Inventory\SlipApprovalService;
 use App\Support\SqlSearch;
@@ -20,16 +23,32 @@ use InvalidArgumentException;
 
 class ApprovalController extends Controller
 {
-    public function index(Request $request, StockDeskCacheService $cache): Response
+    public function index(Request $request, StockDeskCacheService $cache, PermissionService $permissions): Response
     {
+        $user = $request->user();
         $tab = (string) $request->query('tab', 'waiting');
         $search = trim((string) $request->query('search', ''));
         $houseId = $request->query('house_id') ?: $request->session()->get('selected_house_id');
         $productId = $request->query('product_id');
         $date = $request->query('date');
 
-        $counts = $cache->remember('inbox', 'tab_counts:'.($houseId ?: 'all'), 45, function () use ($houseId): array {
-            $base = Slip::query()->when($houseId, fn ($q) => $q->where('house_id', $houseId));
+        $allowedHouseIds = $permissions->permittedActiveHouseIds($user, [PermissionKey::ApproveSlips, PermissionKey::ApprovePart]);
+        if ($houseId !== null && $houseId !== '') {
+            $targetHouseId = (int) $houseId;
+            if (! $permissions->hasAnyEffectivePermission($user, [PermissionKey::ApproveSlips, PermissionKey::ApprovePart], $targetHouseId)) {
+                throw new WebPagePermissionDeniedException('Permission denied.');
+            }
+        } elseif (! $user->isSuperAdmin() && empty($allowedHouseIds) && ! $permissions->hasAnyEffectivePermission($user, [PermissionKey::ApproveSlips, PermissionKey::ApprovePart])) {
+            throw new WebPagePermissionDeniedException('Permission denied.');
+        }
+
+        $scopeByAllowedHouses = ! $user->isSuperAdmin() && ! $houseId && ! empty($allowedHouseIds);
+        $cacheScope = $houseId ?: ($scopeByAllowedHouses ? 'u'.$user->id : 'all');
+
+        $counts = $cache->remember('inbox', 'tab_counts:'.$cacheScope, 45, function () use ($houseId, $scopeByAllowedHouses, $allowedHouseIds): array {
+            $base = Slip::query()
+                ->when($houseId, fn ($q) => $q->where('house_id', $houseId))
+                ->when($scopeByAllowedHouses, fn ($q) => $q->whereIn('house_id', $allowedHouseIds));
 
             return [
                 'waiting' => (clone $base)->where('status', SlipStatus::Pending->value)->count(),
@@ -43,6 +62,7 @@ class ApprovalController extends Controller
         $slips = Slip::query()
             ->with(['product', 'variant', 'colour', 'house', 'creator'])
             ->when($houseId, fn ($q) => $q->where('house_id', $houseId))
+            ->when($scopeByAllowedHouses, fn ($q) => $q->whereIn('house_id', $allowedHouseIds))
             ->when($productId, fn ($q) => $q->where('product_id', $productId))
             ->when($date, fn ($q) => $q->whereDate('created_at', $date))
             ->when($tab === 'waiting', fn ($q) => $q->where('status', SlipStatus::Pending->value))
@@ -86,16 +106,26 @@ class ApprovalController extends Controller
                 'date' => $date,
             ],
             'filterOptions' => [
-                'houses' => House::query()->orderBy('id')->get(['id', 'name']),
+                'houses' => House::query()
+                    ->when(! $user->isSuperAdmin() && ! empty($allowedHouseIds), fn ($q) => $q->whereIn('id', $allowedHouseIds))
+                    ->orderBy('id')
+                    ->get(['id', 'name']),
                 'products' => Product::query()->orderBy('name')->get(['id', 'name']),
             ],
         ]);
     }
 
-    public function show(Request $request, Slip $slip): Response
+    public function show(Request $request, Slip $slip, PermissionService $permissions): Response
     {
         $slip->load(['product', 'variant', 'colour', 'house', 'creator', 'decider', 'receipt.supplier', 'receipt.client']);
         $user = $request->user();
+
+        $canApproveFull = $user ? $permissions->hasPermission($user, PermissionKey::ApproveSlips, $slip->house_id) : false;
+        $canApprovePart = $user ? $permissions->hasPermission($user, PermissionKey::ApprovePart, $slip->house_id) : false;
+
+        if (! $canApproveFull && ! $canApprovePart) {
+            throw new WebPagePermissionDeniedException('Permission denied.');
+        }
 
         return Inertia::render('Approvals/ReviewSlip', [
             'slip' => [
@@ -119,6 +149,9 @@ class ApprovalController extends Controller
                 'decision_reason' => $slip->decision_reason,
                 'notes' => $slip->notes,
                 'can_decide' => $user && $slip->created_by !== $user->id && ($slip->remainingUndecidedWeight() > 0 || (float) $slip->held_weight > 0),
+                'can_approve_full' => $canApproveFull,
+                'can_approve_part' => $canApprovePart,
+                'can_reject' => $canApproveFull,
                 'is_creator' => $user && $slip->created_by === $user->id,
             ],
         ]);
