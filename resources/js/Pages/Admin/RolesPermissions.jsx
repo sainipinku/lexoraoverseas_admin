@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Head, router } from '@inertiajs/react';
 import AppShell from '@/Layouts/AppShell';
 import { SdButton, SdCard, SdPageHeader, SdSelect } from '@/components/ui/SdComponents';
@@ -23,6 +23,14 @@ export default function RolesPermissions({
 
   const [selectedHouseId, setSelectedHouseId] = useState(houses[0]?.id || '');
   const [draftHouseOverrides, setDraftHouseOverrides] = useState(houseOverrides);
+
+  useEffect(() => {
+    if (!dirty) {
+      setDraftRoleMatrix(roleMatrix);
+      setDraftUserOverrides(userOverrides);
+      setDraftHouseOverrides(houseOverrides);
+    }
+  }, [roleMatrix, userOverrides, houseOverrides, dirty]);
 
   const toggleRoleCell = (roleKey, perm) => {
     if (roleKey === 'super_admin') return;
@@ -139,41 +147,53 @@ export default function RolesPermissions({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#111916]/10">
-              {permissions.map((perm) => (
-                <tr key={perm.id}>
-                  <td className="px-5 py-3.5 font-semibold">{perm.label}</td>
-                  {roles.map((role) => {
-                    const isLockedAdmin = role.key === 'admin' && perm.is_locked_for_non_super_admin;
-                    const isLockedTl = role.key !== 'super_admin' && role.key !== 'admin' && perm.is_locked_for_non_super_admin;
-                    const checked = Boolean(draftRoleMatrix[role.key]?.[perm.id]);
+              {permissions.map((perm, idx) => {
+                const showSection = perm.section && (idx === 0 || permissions[idx - 1]?.section !== perm.section);
+                return (
+                  <React.Fragment key={perm.id}>
+                    {showSection && (
+                      <tr className="bg-[#FAF7F0]">
+                        <td colSpan={roles.length + 1} className="px-5 py-2 text-[11px] font-extrabold uppercase tracking-wider text-[#143A2E]">
+                          {perm.section}
+                        </td>
+                      </tr>
+                    )}
+                    <tr>
+                      <td className="px-5 py-3.5 font-semibold text-[#111916]">{perm.label}</td>
+                      {roles.map((role) => {
+                        const isLockedAdmin = role.key === 'admin' && perm.is_locked_for_non_super_admin;
+                        const isLockedTl = role.key !== 'super_admin' && role.key !== 'admin' && perm.is_locked_for_non_super_admin;
+                        const checked = Boolean(draftRoleMatrix[role.key]?.[perm.id]);
 
-                    return (
-                      <td key={role.key} className="px-4 py-3.5">
-                        {isLockedAdmin ? (
-                          <button
-                            type="button"
-                            onClick={() => toggleRoleCell(role.key, perm)}
-                            className={cn(
-                              'font-mono text-xs font-semibold text-[#4B5E56]',
-                              wiggleKey === `${role.key}-${perm.id}` && 'sd-wiggle text-[#D92D4B]'
+                        return (
+                          <td key={role.key} className="px-4 py-3.5">
+                            {isLockedAdmin ? (
+                              <button
+                                type="button"
+                                onClick={() => toggleRoleCell(role.key, perm)}
+                                className={cn(
+                                  'font-mono text-xs font-semibold text-[#4B5E56]',
+                                  wiggleKey === `${role.key}-${perm.id}` && 'sd-wiggle text-[#D92D4B]'
+                                )}
+                              >
+                                Locked
+                              </button>
+                            ) : (
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={role.key === 'super_admin' || isLockedTl}
+                                onChange={() => toggleRoleCell(role.key, perm)}
+                                className="h-4 w-4 accent-[#143A2E]"
+                              />
                             )}
-                          >
-                            Locked
-                          </button>
-                        ) : (
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            disabled={role.key === 'super_admin' || isLockedTl}
-                            onChange={() => toggleRoleCell(role.key, perm)}
-                            className="h-4 w-4 accent-[#143A2E]"
-                          />
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  </React.Fragment>
+                );
+              })}
             </tbody>
           </table>
         </SdCard>
@@ -196,31 +216,41 @@ export default function RolesPermissions({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#111916]/10">
-                {permissions.map((perm) => {
+                {permissions.map((perm, idx) => {
                   const val = draftUserOverrides[selectedUserId]?.[perm.id];
+                  const showSection = perm.section && (idx === 0 || permissions[idx - 1]?.section !== perm.section);
                   return (
-                    <tr key={perm.id}>
-                      <td className="px-5 py-3">{perm.label}</td>
-                      <td className="px-5 py-3">
-                        <select
-                          value={val === undefined ? 'inherit' : val ? 'allow' : 'deny'}
-                          disabled={perm.is_locked_for_non_super_admin}
-                          onChange={(e) => {
-                            const next = e.target.value === 'inherit' ? undefined : e.target.value === 'allow';
-                            setDraftUserOverrides((prev) => ({
-                              ...prev,
-                              [selectedUserId]: { ...(prev[selectedUserId] || {}), [perm.id]: next },
-                            }));
-                            setDirty(true);
-                          }}
-                          className="rounded-full border-[1.5px] border-[#111916] bg-white px-3 py-1 text-xs"
-                        >
-                          <option value="inherit">Inherit from Role</option>
-                          <option value="allow">Allow</option>
-                          <option value="deny">Deny</option>
-                        </select>
-                      </td>
-                    </tr>
+                    <React.Fragment key={perm.id}>
+                      {showSection && (
+                        <tr className="bg-[#FAF7F0]">
+                          <td colSpan={2} className="px-5 py-2 text-[11px] font-extrabold uppercase tracking-wider text-[#143A2E]">
+                            {perm.section}
+                          </td>
+                        </tr>
+                      )}
+                      <tr>
+                        <td className="px-5 py-3 font-semibold text-[#111916]">{perm.label}</td>
+                        <td className="px-5 py-3">
+                          <select
+                            value={val === undefined ? 'inherit' : val ? 'allow' : 'deny'}
+                            disabled={perm.is_locked_for_non_super_admin}
+                            onChange={(e) => {
+                              const next = e.target.value === 'inherit' ? undefined : e.target.value === 'allow';
+                              setDraftUserOverrides((prev) => ({
+                                ...prev,
+                                [selectedUserId]: { ...(prev[selectedUserId] || {}), [perm.id]: next },
+                              }));
+                              setDirty(true);
+                            }}
+                            className="rounded-full border-[1.5px] border-[#111916] bg-white px-3 py-1 text-xs"
+                          >
+                            <option value="inherit">Inherit from Role</option>
+                            <option value="allow">Allow</option>
+                            <option value="deny">Deny</option>
+                          </select>
+                        </td>
+                      </tr>
+                    </React.Fragment>
                   );
                 })}
               </tbody>
@@ -248,38 +278,50 @@ export default function RolesPermissions({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#111916]/10">
-                {permissions.map((perm) => (
-                  <tr key={perm.id}>
-                    <td className="px-5 py-3">{perm.label}</td>
-                    {roles.filter((r) => r.key !== 'super_admin').map((r) => {
-                      const val = draftHouseOverrides[selectedHouseId]?.[r.key]?.[perm.id];
-                      return (
-                        <td key={r.key} className="px-4 py-3">
-                          <select
-                            value={val === undefined ? 'inherit' : val ? 'allow' : 'deny'}
-                            disabled={perm.is_locked_for_non_super_admin}
-                            onChange={(e) => {
-                              const next = e.target.value === 'inherit' ? undefined : e.target.value === 'allow';
-                              setDraftHouseOverrides((prev) => ({
-                                ...prev,
-                                [selectedHouseId]: {
-                                  ...(prev[selectedHouseId] || {}),
-                                  [r.key]: { ...(prev[selectedHouseId]?.[r.key] || {}), [perm.id]: next },
-                                },
-                              }));
-                              setDirty(true);
-                            }}
-                            className="rounded-full border-[1.5px] border-[#111916] bg-white px-2.5 py-1 text-xs"
-                          >
-                            <option value="inherit">Role</option>
-                            <option value="allow">Allow</option>
-                            <option value="deny">Deny</option>
-                          </select>
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
+                {permissions.map((perm, idx) => {
+                  const showSection = perm.section && (idx === 0 || permissions[idx - 1]?.section !== perm.section);
+                  return (
+                    <React.Fragment key={perm.id}>
+                      {showSection && (
+                        <tr className="bg-[#FAF7F0]">
+                          <td colSpan={roles.length} className="px-5 py-2 text-[11px] font-extrabold uppercase tracking-wider text-[#143A2E]">
+                            {perm.section}
+                          </td>
+                        </tr>
+                      )}
+                      <tr>
+                        <td className="px-5 py-3 font-semibold text-[#111916]">{perm.label}</td>
+                        {roles.filter((r) => r.key !== 'super_admin').map((r) => {
+                          const val = draftHouseOverrides[selectedHouseId]?.[r.key]?.[perm.id];
+                          return (
+                            <td key={r.key} className="px-4 py-3">
+                              <select
+                                value={val === undefined ? 'inherit' : val ? 'allow' : 'deny'}
+                                disabled={perm.is_locked_for_non_super_admin}
+                                onChange={(e) => {
+                                  const next = e.target.value === 'inherit' ? undefined : e.target.value === 'allow';
+                                  setDraftHouseOverrides((prev) => ({
+                                    ...prev,
+                                    [selectedHouseId]: {
+                                      ...(prev[selectedHouseId] || {}),
+                                      [r.key]: { ...(prev[selectedHouseId]?.[r.key] || {}), [perm.id]: next },
+                                    },
+                                  }));
+                                  setDirty(true);
+                                }}
+                                className="rounded-full border-[1.5px] border-[#111916] bg-white px-2.5 py-1 text-xs"
+                              >
+                                <option value="inherit">Role</option>
+                                <option value="allow">Allow</option>
+                                <option value="deny">Deny</option>
+                              </select>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    </React.Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </SdCard>

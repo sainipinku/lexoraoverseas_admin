@@ -30,11 +30,14 @@ class SlipApprovalService
             throw new AuthorizationException(AppMessage::get('approvals.self_decide_forbidden'));
         }
 
-        $requiredPermission = $action === 'semi_approve'
-            ? PermissionKey::ApprovePart
-            : PermissionKey::ApproveSlips;
+        $hasActionPermission = match ($action) {
+            'semi_approve' => $this->permissions->hasPermission($decider, PermissionKey::ApprovePart, $slip->house_id),
+            'resolve_held' => $this->permissions->hasPermission($decider, PermissionKey::ApprovePart, $slip->house_id)
+                || $this->permissions->hasPermission($decider, PermissionKey::ApproveSlips, $slip->house_id),
+            default => $this->permissions->hasPermission($decider, PermissionKey::ApproveSlips, $slip->house_id),
+        };
 
-        if (! $this->permissions->hasPermission($decider, $requiredPermission, $slip->house_id)) {
+        if (! $hasActionPermission) {
             throw new AuthorizationException(AppMessage::get('approvals.no_permission'));
         }
 
@@ -143,6 +146,8 @@ class SlipApprovalService
                     ? (int) round(((float) $lockedSlip->qty) * ($newlyApproved / (float) $lockedSlip->net_weight))
                     : 0;
 
+                $department = $lockedSlip->department_id ? \App\Models\Department::query()->find($lockedSlip->department_id) : null;
+
                 $this->ledger->append(
                     houseId: $lockedSlip->house_id,
                     productId: $lockedSlip->product_id,
@@ -156,6 +161,9 @@ class SlipApprovalService
                     referenceCode: 'Slip #'.$lockedSlip->slip_number,
                     actor: $decider,
                     reason: $reason,
+                    floor: $department?->code ?? \App\Enums\DepartmentCode::BottomFloor->value,
+                    departmentId: $lockedSlip->department_id,
+                    locationName: $lockedSlip->location_name,
                 );
             }
 

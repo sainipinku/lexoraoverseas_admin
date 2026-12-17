@@ -1,12 +1,21 @@
 import React, { useState } from 'react';
 import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Eye, EyeOff } from 'lucide-react';
 import AppShell from '@/Layouts/AppShell';
-import { SdBadge, SdButton, SdCard, SdModal, SdPageHeader, SdPagination, SdSearchInput, SdSelect } from '@/components/ui/SdComponents';
+import { SdBadge, SdButton, SdCard, SdInput, SdModal, SdPageHeader, SdPagination, SdSearchInput, SdSelect } from '@/components/ui/SdComponents';
 
-export default function Users({ users, filters = {}, departments = [], roles = [] }) {
-  const authUserId = usePage().props?.auth?.user?.id;
+export default function Users({ users, filters = {}, departments = [], roles = [], canManage = true }) {
+  const pageProps = usePage().props || {};
+  const authUser = pageProps.auth?.user;
+  const authUserId = authUser?.id;
+  const authIsSuperAdmin = authUser?.role === 'super_admin';
+  const errors = pageProps.errors || {};
   const [search, setSearch] = useState(filters.search || '');
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [resetTarget, setResetTarget] = useState(null);
+  const [newPassword, setNewPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [resetProcessing, setResetProcessing] = useState(false);
 
   const applyFilter = (overrides) => {
     router.get('/people/users', { ...filters, search, ...overrides }, { preserveState: true, replace: true });
@@ -28,17 +37,42 @@ export default function Users({ users, filters = {}, departments = [], roles = [
     router.post(`/people/users/${u.id}/restore`, {}, { preserveScroll: true });
   };
 
+  const openResetModal = (u) => {
+    setResetTarget(u);
+    setNewPassword('');
+    setShowPassword(false);
+  };
+
+  const closeResetModal = () => {
+    setResetTarget(null);
+    setNewPassword('');
+    setShowPassword(false);
+  };
+
+  const handleResetPassword = (e) => {
+    e.preventDefault();
+    if (!resetTarget) return;
+    router.post(`/people/users/${resetTarget.id}/reset-password`, { password: newPassword }, {
+      preserveScroll: true,
+      onStart: () => setResetProcessing(true),
+      onFinish: () => setResetProcessing(false),
+      onSuccess: () => closeResetModal(),
+    });
+  };
+
   return (
     <AppShell breadcrumb="PEOPLE & PLACES / USERS">
       <Head title="Users" />
       <SdPageHeader
         title="Users"
-        tag="SuperAdmin only"
+        tag={authIsSuperAdmin ? 'SuperAdmin only' : 'Users'}
         subtitle="People who can sign in. Team Leaders use the mobile app."
         actions={
-          <Link href="/people/users/create">
-            <SdButton variant="saffron" size="md">+ ADD USER</SdButton>
-          </Link>
+          canManage ? (
+            <Link href="/people/users/create">
+              <SdButton variant="saffron" size="md">+ ADD USER</SdButton>
+            </Link>
+          ) : null
         }
       />
 
@@ -97,6 +131,7 @@ export default function Users({ users, filters = {}, departments = [], roles = [
           <tbody className="divide-y divide-[#111916]/10">
             {(users?.data || []).map((u) => {
               const isSelf = Number(u.id) === Number(authUserId);
+              const canMutateRow = canManage && (authIsSuperAdmin || u.role !== 'super_admin');
               const badgeTone = u.is_deleted ? 'blush' : u.is_active ? 'mint' : 'amber';
               const badgeLabel = u.is_deleted ? 'Deleted' : u.is_active ? 'Active' : 'Inactive';
               const actionBtnClass = 'whitespace-nowrap px-3 py-1 text-[11px]';
@@ -120,7 +155,7 @@ export default function Users({ users, filters = {}, departments = [], roles = [
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-right">
                     <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
-                      {u.is_deleted ? (
+                      {!canMutateRow ? null : u.is_deleted ? (
                         <SdButton
                           type="button"
                           variant="emerald"
@@ -146,6 +181,15 @@ export default function Users({ users, filters = {}, departments = [], roles = [
                           <Link href={`/people/users/${u.id}/edit`}>
                             <SdButton variant="white" size="sm" className={actionBtnClass}>EDIT</SdButton>
                           </Link>
+                          <SdButton
+                            type="button"
+                            variant="white"
+                            size="sm"
+                            className={actionBtnClass}
+                            onClick={() => openResetModal(u)}
+                          >
+                            RESET PASSWORD
+                          </SdButton>
                           <SdButton
                             type="button"
                             variant="crimson"
@@ -185,6 +229,50 @@ export default function Users({ users, filters = {}, departments = [], roles = [
               </SdButton>
             </div>
           </div>
+        )}
+      </SdModal>
+
+      <SdModal open={Boolean(resetTarget)} title="Reset Password" onClose={closeResetModal}>
+        {resetTarget && (
+          <form onSubmit={handleResetPassword} className="space-y-4 font-mono text-xs text-[#111916]">
+            <p className="text-[#4B5E56]">
+              Set a new password for <strong className="text-[#111916]">{resetTarget.name}</strong> ({resetTarget.login_id}). Active sessions and mobile tokens will be signed out.
+            </p>
+            <div>
+              <label htmlFor="reset-user-password" className="font-bold">
+                New Password (min 8 characters) *
+              </label>
+              <div className="relative mt-1">
+                <SdInput
+                  id="reset-user-password"
+                  type={showPassword ? 'text' : 'password'}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  minLength={8}
+                  required
+                  autoComplete="new-password"
+                  className="pr-10"
+                />
+                <button
+                  type="button"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute inset-y-0 right-2.5 flex items-center text-[#4B5E56] hover:text-[#111916]"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+              {errors.password && <p className="mt-1 text-[#D92D4B]">{errors.password}</p>}
+            </div>
+            <div className="flex justify-end gap-2">
+              <SdButton type="button" variant="white" size="sm" onClick={closeResetModal}>
+                CANCEL
+              </SdButton>
+              <SdButton type="submit" variant="saffron" size="sm" disabled={resetProcessing}>
+                {resetProcessing ? 'SAVING...' : 'SAVE PASSWORD'}
+              </SdButton>
+            </div>
+          </form>
         )}
       </SdModal>
     </AppShell>

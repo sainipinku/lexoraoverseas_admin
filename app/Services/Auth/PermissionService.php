@@ -116,6 +116,136 @@ class PermissionService
         return $map;
     }
 
+    public function hasEffectivePermission(User $user, PermissionKey|string $permission, ?int $houseId = null): bool
+    {
+        if ($user->trashed() || ! $user->is_active) {
+            return false;
+        }
+
+        if ($user->role === UserRole::SuperAdmin) {
+            return true;
+        }
+
+        if ($houseId !== null) {
+            return $this->hasPermission($user, $permission, $houseId);
+        }
+
+        $activeHouseIds = $this->activeHouseIds();
+        if (empty($activeHouseIds)) {
+            return $this->hasPermission($user, $permission, null);
+        }
+
+        foreach ($activeHouseIds as $activeHouseId) {
+            if ($this->hasPermission($user, $permission, $activeHouseId)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  array<int, PermissionKey|string>  $permissions
+     */
+    public function hasAnyEffectivePermission(User $user, array $permissions, ?int $houseId = null): bool
+    {
+        foreach ($permissions as $permission) {
+            if ($this->hasEffectivePermission($user, $permission, $houseId)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return array<string, bool>
+     */
+    public function effectivePermissionsMapForUser(User $user, ?int $houseId = null): array
+    {
+        $map = [];
+        foreach (PermissionKey::cases() as $key) {
+            $map[$key->value] = $this->hasEffectivePermission($user, $key, $houseId);
+        }
+
+        return $map;
+    }
+
+    /**
+     * @param  array<int, PermissionKey|string>  $permissions
+     * @return array<int, int>
+     */
+    public function permittedActiveHouseIds(User $user, array $permissions): array
+    {
+        $activeHouseIds = $this->activeHouseIds();
+
+        return array_values(array_filter($activeHouseIds, function (int $houseId) use ($user, $permissions): bool {
+            foreach ($permissions as $permission) {
+                if ($this->hasPermission($user, $permission, $houseId)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }));
+    }
+
+    public function firstAccessibleWebRoute(User $user, ?int $houseId = null): string
+    {
+        if ($user->role === UserRole::SuperAdmin) {
+            return 'home';
+        }
+
+        $candidates = [
+            ['approvals.index', [PermissionKey::ApproveSlips, PermissionKey::ApprovePart]],
+            ['home', [PermissionKey::SeeHome]],
+            ['stock.receipts', [PermissionKey::SeeReceipts, PermissionKey::RecordCheckIn]],
+            ['stock.raw', [PermissionKey::SeeRawStock, PermissionKey::ManageRawStock]],
+            ['stock.history', [PermissionKey::SeeStockHistory, PermissionKey::PostLedgerCorrection]],
+            ['stock.mix-batches', [PermissionKey::SeeMixBatches]],
+            ['stock.cutting', [PermissionKey::SeeCuttingTasks, PermissionKey::ManageCuttingTasks, PermissionKey::TransferHouseWork]],
+            ['stock.transfers', [PermissionKey::SeeTransfers, PermissionKey::RecordCheckOut, PermissionKey::ConfirmTransfersWeb]],
+            ['masters.products.index', [PermissionKey::SeeProducts, PermissionKey::ManageProducts, PermissionKey::ImportExcel]],
+            ['masters.parties.index', [PermissionKey::SeeParties, PermissionKey::ManageParties]],
+            ['masters.delivery-persons.index', [PermissionKey::SeeDeliveryPersons, PermissionKey::ManageDeliveryPersons]],
+            ['masters.machines.index', [PermissionKey::SeeMachines, PermissionKey::ManageMachines]],
+            ['people.users.index', [PermissionKey::SeeUsers, PermissionKey::ManageUsers]],
+            ['people.houses.index', [PermissionKey::SeeHouses, PermissionKey::ManageHouses]],
+            ['people.departments.index', [PermissionKey::SeeDepartments, PermissionKey::ManageDepartments]],
+            ['history.index', [PermissionKey::SeeAuditLogs]],
+        ];
+
+        foreach ($candidates as [$routeName, $required]) {
+            if ($this->hasAnyEffectivePermission($user, $required, $houseId)) {
+                return $routeName;
+            }
+        }
+
+        return 'no-access';
+    }
+
+    public function dashboardRouteForUser(User $user, ?int $houseId = null): string
+    {
+        if ($this->hasEffectivePermission($user, PermissionKey::SeeHome, $houseId)) {
+            return 'home';
+        }
+
+        return $this->firstAccessibleWebRoute($user, $houseId);
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private function activeHouseIds(): array
+    {
+        return $this->cache->remember('rbac', 'houses:active_ids', 300, fn () => House::query()
+            ->where('is_active', true)
+            ->orderBy('id')
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all());
+    }
+
     public function invalidateRbacCache(): void
     {
         $this->cache->invalidate('rbac');

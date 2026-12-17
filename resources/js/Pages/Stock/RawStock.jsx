@@ -16,6 +16,7 @@ export default function RawStock({
   houseCards = [],
   rows = [],
   canAddStock = false,
+  canViewHistory = true,
   filters = {},
   filterOptions = {},
   formOptions = {},
@@ -32,6 +33,15 @@ export default function RawStock({
   const manageableHouses = formOptions.houses || [];
   const activeProducts = formOptions.products || [];
   const floorOptions = formOptions.floors || [{ value: 'bottom_floor', label: 'Bottom Floor' }];
+  const departmentOptions = formOptions.departments || [];
+  const bucketOptions = formOptions.buckets || [
+    { value: 'raw', label: 'Raw Stock' },
+    { value: 'house_work', label: 'House-Work Stock' },
+    { value: 'finished', label: 'Finished Stock' },
+  ];
+  const filterDepartments = filterOptions.departments || [];
+  const filterBuckets = filterOptions.buckets || [];
+  const filterStages = filterOptions.stages || [];
 
   const buildInitialAddForm = () => {
     const firstHouseId =
@@ -44,13 +54,15 @@ export default function RawStock({
 
     return {
       house_id: firstHouseId,
+      department_id: filters.department_id ? String(filters.department_id) : '',
+      location_name: '',
+      stock_bucket: filters.stock_bucket || 'raw',
       product_id: firstProduct?.id || '',
       product_variant_id: firstVariant?.id || '',
       colour_id: firstColour?.id || '',
       floor: floorOptions[0]?.value || 'bottom_floor',
       qty: '0',
       weight: '',
-      reference_code: '',
       reason: '',
     };
   };
@@ -215,6 +227,45 @@ export default function RawStock({
           ))}
         </SdSelect>
 
+        {filterDepartments.length > 0 && (
+          <SdSelect
+            wrapperClassName="w-full"
+            value={filters.department_id || ''}
+            onChange={(e) => applyFilter({ department_id: e.target.value || null })}
+          >
+            <option value="">Department</option>
+            {filterDepartments.map((d) => (
+              <option key={d.id} value={d.id}>{d.name}</option>
+            ))}
+          </SdSelect>
+        )}
+
+        {filterBuckets.length > 0 && (
+          <SdSelect
+            wrapperClassName="w-full"
+            value={filters.stock_bucket || ''}
+            onChange={(e) => applyFilter({ stock_bucket: e.target.value || null })}
+          >
+            <option value="">Stock Bucket</option>
+            {filterBuckets.map((b) => (
+              <option key={b.value} value={b.value}>{b.label}</option>
+            ))}
+          </SdSelect>
+        )}
+
+        {filterStages.length > 0 && (
+          <SdSelect
+            wrapperClassName="w-full"
+            value={filters.product_stage || ''}
+            onChange={(e) => applyFilter({ product_stage: e.target.value || null })}
+          >
+            <option value="">Product Stage</option>
+            {filterStages.map((s) => (
+              <option key={s.value} value={s.value}>{s.label}</option>
+            ))}
+          </SdSelect>
+        )}
+
         <SdSelect
           wrapperClassName="w-full"
           value={filters.product_id || ''}
@@ -255,6 +306,8 @@ export default function RawStock({
           <thead>
             <tr className="border-b-2 border-[#111916]/15 text-xs uppercase text-[#4B5E56]">
               <th className="whitespace-nowrap px-5 py-3.5">House</th>
+              <th className="whitespace-nowrap px-4 py-3.5">Dept / Location</th>
+              <th className="whitespace-nowrap px-4 py-3.5">Bucket</th>
               <th className="whitespace-nowrap px-4 py-3.5">Product</th>
               <th className="whitespace-nowrap px-4 py-3.5">Variant</th>
               <th className="whitespace-nowrap px-4 py-3.5">Colour</th>
@@ -266,17 +319,21 @@ export default function RawStock({
           <tbody className="divide-y divide-[#111916]/10">
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-5 py-8 text-center text-[#4B5E56]">
+                <td colSpan={9} className="px-5 py-8 text-center text-[#4B5E56]">
                   No approved raw stock balances for the selected filters.
                 </td>
               </tr>
             ) : (
               rows.map((row) => (
                 <tr
-                  key={`${row.house_id}-${row.product_id}-${row.product_variant_id}-${row.colour_id}`}
+                  key={`${row.house_id}-${row.department_id || 0}-${row.location_name || ''}-${row.stock_bucket || 'raw'}-${row.product_id}-${row.product_variant_id}-${row.colour_id}`}
                   className="hover:bg-[#FAF7F0]"
                 >
                   <td className="whitespace-nowrap px-5 py-3.5 font-semibold">{row.house_name}</td>
+                  <td className="whitespace-nowrap px-4 py-3.5 text-xs">
+                    {row.department_name || 'Bottom Floor'}{row.location_name ? ` · ${row.location_name}` : ''}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3.5 text-xs">{row.stock_bucket_label || 'Raw Stock'}</td>
                   <td className="whitespace-nowrap px-4 py-3.5">{row.product_name}</td>
                   <td className="whitespace-nowrap px-4 py-3.5">{row.variant_name}</td>
                   <td className="whitespace-nowrap px-4 py-3.5">{row.colour_name}</td>
@@ -284,11 +341,13 @@ export default function RawStock({
                   <td className="whitespace-nowrap px-4 py-3.5 font-bold">{row.weight} kg</td>
                   <td className="whitespace-nowrap px-5 py-3.5 text-right">
                     <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
-                      <Link
-                        href={`/stock/history?house_id=${row.house_id}&product_id=${row.product_id}&variant_id=${row.product_variant_id}&colour_id=${row.colour_id}`}
-                      >
-                        <SdButton variant="white" size="sm" className={actionBtnClass}>HISTORY</SdButton>
-                      </Link>
+                      {canViewHistory && (
+                        <Link
+                          href={`/stock/history?house_id=${row.house_id}&product_id=${row.product_id}&variant_id=${row.product_variant_id}&colour_id=${row.colour_id}`}
+                        >
+                          <SdButton variant="white" size="sm" className={actionBtnClass}>HISTORY</SdButton>
+                        </Link>
+                      )}
                       {row.can_manage && (
                         <>
                           <SdButton
@@ -437,30 +496,59 @@ export default function RawStock({
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label htmlFor="add-stock-floor" className="font-bold">Floor</label>
-              <select
-                id="add-stock-floor"
-                value={addForm.floor}
-                onChange={(e) => setAddForm({ ...addForm, floor: e.target.value })}
-                className="mt-1 w-full rounded-xl border-2 border-[#111916] bg-white p-2"
-              >
-                {floorOptions.map((f) => (
-                  <option key={f.value} value={f.value}>{f.label}</option>
-                ))}
-              </select>
-            </div>
+          <div>
+            <label htmlFor="add-stock-floor" className="font-bold">Floor</label>
+            <select
+              id="add-stock-floor"
+              value={addForm.floor}
+              onChange={(e) => setAddForm({ ...addForm, floor: e.target.value })}
+              className="mt-1 w-full rounded-xl border-2 border-[#111916] bg-white p-2"
+            >
+              {floorOptions.map((f) => (
+                <option key={f.value} value={f.value}>{f.label}</option>
+              ))}
+            </select>
+          </div>
 
+          <div className="grid gap-3 sm:grid-cols-3">
+            {departmentOptions.length > 0 && (
+              <div>
+                <label htmlFor="add-stock-department" className="font-bold">Department</label>
+                <select
+                  id="add-stock-department"
+                  value={addForm.department_id}
+                  onChange={(e) => setAddForm({ ...addForm, department_id: e.target.value })}
+                  className="mt-1 w-full rounded-xl border-2 border-[#111916] bg-white p-2"
+                >
+                  <option value="">Default</option>
+                  {departmentOptions.map((d) => (
+                    <option key={d.id} value={d.id}>{d.name}</option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div>
-              <label htmlFor="add-stock-reference" className="font-bold">Reference</label>
+              <label htmlFor="add-stock-location" className="font-bold">Location</label>
               <SdInput
-                id="add-stock-reference"
-                value={addForm.reference_code}
-                onChange={(e) => setAddForm({ ...addForm, reference_code: e.target.value })}
-                placeholder="Auto if blank (MAN-0001)"
+                id="add-stock-location"
+                value={addForm.location_name}
+                onChange={(e) => setAddForm({ ...addForm, location_name: e.target.value })}
+                placeholder="e.g. Bay A"
                 className="mt-1"
               />
+            </div>
+            <div>
+              <label htmlFor="add-stock-bucket" className="font-bold">Stock Bucket</label>
+              <select
+                id="add-stock-bucket"
+                value={addForm.stock_bucket}
+                onChange={(e) => setAddForm({ ...addForm, stock_bucket: e.target.value })}
+                className="mt-1 w-full rounded-xl border-2 border-[#111916] bg-white p-2"
+              >
+                {bucketOptions.map((b) => (
+                  <option key={b.value} value={b.value}>{b.label}</option>
+                ))}
+              </select>
             </div>
           </div>
 

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Enums\PermissionKey;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\House;
@@ -21,13 +22,24 @@ class PermissionController extends Controller
 {
     public function index(): Response
     {
-        $permissions = Permission::query()->orderBy('sort_order')->get();
+        $permissionModels = Permission::query()->orderBy('sort_order')->get();
+        $permissions = $permissionModels
+            ->map(fn (Permission $p) => [
+                'id' => $p->id,
+                'key' => $p->key,
+                'label' => $p->label,
+                'description' => $p->description,
+                'section' => PermissionKey::tryFrom($p->key)?->section() ?? 'GENERAL',
+                'is_locked_for_non_super_admin' => $p->is_locked_for_non_super_admin,
+                'sort_order' => $p->sort_order,
+            ])
+            ->values();
         $roles = array_map(fn (UserRole $r) => ['key' => $r->value, 'label' => $r->label()], UserRole::cases());
 
         $roleMatrix = [];
         foreach (UserRole::cases() as $role) {
             $roleMatrix[$role->value] = [];
-            foreach ($permissions as $perm) {
+            foreach ($permissionModels as $perm) {
                 $roleMatrix[$role->value][$perm->id] = false;
             }
         }

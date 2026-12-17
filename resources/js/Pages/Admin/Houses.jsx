@@ -4,7 +4,7 @@ import AppShell from '@/Layouts/AppShell';
 import { SdBadge, SdButton, SdCard, SdInput, SdModal, SdPageHeader, SdSearchInput, SdSelect } from '@/components/ui/SdComponents';
 import { formatKg } from '@/lib/utils';
 
-export default function Houses({ houses = [], deletedCount = 0, filters = {} }) {
+export default function Houses({ houses = [], deletedCount = 0, filters = {}, canManage = true }) {
   const isDeletedView = filters.status === 'deleted';
 
   const [search, setSearch] = useState(filters.search || '');
@@ -76,18 +76,20 @@ export default function Houses({ houses = [], deletedCount = 0, filters = {} }) 
         tag="SuperAdmin only"
         subtitle="The places where stock is held."
         actions={
-          <div className="flex flex-wrap items-center gap-2.5">
-            {isDeletedView ? (
-              <SdButton type="button" variant="white" size="md" onClick={openAllHouses}>
-                ALL HOUSES
-              </SdButton>
-            ) : deletedCount > 0 ? (
-              <SdButton type="button" variant="white" size="md" onClick={openDeletedList}>
-                DELETED HOUSES
-              </SdButton>
-            ) : null}
-            <SdButton variant="saffron" size="md" onClick={openCreate}>+ ADD HOUSE</SdButton>
-          </div>
+          canManage ? (
+            <div className="flex flex-wrap items-center gap-2.5">
+              {isDeletedView ? (
+                <SdButton type="button" variant="white" size="md" onClick={openAllHouses}>
+                  ALL HOUSES
+                </SdButton>
+              ) : deletedCount > 0 ? (
+                <SdButton type="button" variant="white" size="md" onClick={openDeletedList}>
+                  DELETED HOUSES
+                </SdButton>
+              ) : null}
+              <SdButton variant="saffron" size="md" onClick={openCreate}>+ ADD HOUSE</SdButton>
+            </div>
+          ) : null
         }
       />
 
@@ -147,7 +149,7 @@ export default function Houses({ houses = [], deletedCount = 0, filters = {} }) 
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right">
                       <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
-                        {h.is_deleted ? (
+                        {!canManage ? null : h.is_deleted ? (
                           <SdButton
                             type="button"
                             variant="emerald"

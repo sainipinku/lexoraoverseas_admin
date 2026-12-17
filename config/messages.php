@@ -5,6 +5,7 @@ return [
         'invalid_credentials' => 'Invalid login ID or password.',
         'inactive_account' => 'This account is inactive. Contact your SuperAdmin.',
         'tl_mobile_only' => 'Team Leaders: please use the mobile app.',
+        'page_permission_denied' => 'You do not have permission to access that page.',
     ],
 
     'houses' => [
@@ -51,6 +52,10 @@ return [
     'products' => [
         'created' => 'Product :name saved.',
         'updated' => 'Product :name updated.',
+        'toggled' => 'Product :name :verb.',
+        'soft_deleted' => 'Product :name moved to deleted products.',
+        'restored' => 'Product :name restored.',
+        'already_active' => 'Product :name is already active.',
         'invalid_product' => 'Selected product is invalid or inactive.',
         'invalid_variant' => 'Selected variant does not belong to the chosen product or is inactive.',
         'invalid_colour' => 'Selected colour does not belong to the chosen variant or is inactive.',
@@ -68,16 +73,29 @@ return [
         'row_missing_variant' => 'Variant is missing',
         'row_missing_colour' => 'Colour is missing',
         'row_duplicate' => 'Duplicate product/variant/colour row in sheet',
+        'row_duplicate_identifier' => 'Duplicate agreed identifier or SKU in sheet',
+        'row_invalid_stage' => 'Invalid product stage (use raw_material, semi_finished, or finished)',
+        'row_invalid_cost_rate' => 'Costing rate must be zero or positive',
+        'row_invalid_opening_stock' => 'Opening quantity and weight must be zero or positive',
+        'row_missing_opening_house' => 'Valid active house is required when opening stock is greater than zero',
     ],
 
     'parties' => [
         'created' => ':name saved.',
         'updated' => ':name updated.',
+        'toggled' => ':name :verb.',
+        'soft_deleted' => ':name moved to deleted list.',
+        'restored' => ':name restored.',
+        'already_active' => ':name is already active.',
     ],
 
     'delivery_persons' => [
         'created' => ':name saved.',
         'updated' => ':name updated.',
+        'toggled' => ':name :verb.',
+        'soft_deleted' => ':name moved to deleted list.',
+        'restored' => ':name restored.',
+        'already_active' => ':name is already active.',
     ],
 
     'stock' => [
@@ -93,6 +111,25 @@ return [
         'already_zero' => 'Stock balance for this item is already zero.',
         'add_positive_required' => 'Enter a weight greater than zero or a positive quantity to add stock.',
         'permission_denied' => 'You do not have permission to manage raw stock.',
+        'checkin_recorded' => 'Check-in receipt :receipt recorded (:count slip(s)).',
+        'checkout_recorded' => 'Check-out memo :memo recorded.',
+        'transfer_confirmed' => 'Transfer :memo confirmed and stock added.',
+        'self_verify_forbidden' => 'You cannot verify a check-in slip you weighed yourself. Select a different Receiving TL or submit as Pending.',
+    ],
+
+    'cutting' => [
+        'assigned' => 'Cutting task :task assigned to :machine.',
+        'completed' => 'Cutting task :task completed (:output kg output, :wastage kg wastage).',
+        'transferred_house_work' => 'Transferred :output kg from :task to available House-Work Stock.',
+    ],
+
+    'machines' => [
+        'created' => 'Machine :name created.',
+        'updated' => 'Machine :name updated.',
+        'toggled' => 'Machine :name :verb.',
+        'soft_deleted' => 'Machine :name moved to deleted machines.',
+        'restored' => 'Machine :name restored.',
+        'already_active' => 'Machine :name is already active.',
     ],
 
     'approvals' => [

@@ -43,7 +43,7 @@ class HandleInertiaRequests extends Middleware
                     'role' => $user->role->value,
                     'role_label' => $user->role->label(),
                     'is_super_admin' => $user->isSuperAdmin(),
-                    'permissions' => $this->permissions->permissionsMapForUser($user, $selectedHouseId ? (int) $selectedHouseId : null),
+                    'permissions' => $this->permissions->effectivePermissionsMapForUser($user, $selectedHouseId ? (int) $selectedHouseId : null),
                 ] : null,
             ],
             'selectedHouseId' => $selectedHouseId ? (int) $selectedHouseId : null,

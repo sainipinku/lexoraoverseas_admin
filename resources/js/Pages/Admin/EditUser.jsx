@@ -6,7 +6,9 @@ import { cn } from '@/lib/utils';
 
 export default function EditUser({ editUser = null, departments = [] }) {
   const isEditing = Boolean(editUser?.id);
-  const errors = usePage().props?.errors || {};
+  const pageProps = usePage().props || {};
+  const errors = pageProps.errors || {};
+  const authIsSuperAdmin = pageProps.auth?.user?.role === 'super_admin';
 
   const [form, setForm] = useState({
     name: editUser?.name || '',
@@ -126,12 +128,16 @@ export default function EditUser({ editUser = null, departments = [] }) {
         {/* Role Selector Cards */}
         <div className="grid gap-4 md:grid-cols-3">
           {[
-            {
-              key: 'super_admin',
-              roleValue: 'super_admin',
-              title: 'SUPERADMIN',
-              desc: 'Everything, including users and permissions.',
-            },
+            ...(authIsSuperAdmin
+              ? [
+                  {
+                    key: 'super_admin',
+                    roleValue: 'super_admin',
+                    title: 'SUPERADMIN',
+                    desc: 'Everything, including users and permissions.',
+                  },
+                ]
+              : []),
             {
               key: 'admin',
               roleValue: 'admin',

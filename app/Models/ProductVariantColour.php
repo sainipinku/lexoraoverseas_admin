@@ -13,12 +13,15 @@ class ProductVariantColour extends Model
     protected $fillable = [
         'product_variant_id',
         'name',
+        'sku_code',
+        'cost_rate',
         'is_active',
     ];
 
     protected function casts(): array
     {
         return [
+            'cost_rate' => 'decimal:2',
             'is_active' => 'boolean',
         ];
     }

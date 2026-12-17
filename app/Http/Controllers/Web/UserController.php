@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Enums\PermissionKey;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\Department;
@@ -22,12 +23,14 @@ use Inertia\Response;
 
 class UserController extends Controller
 {
-    public function index(Request $request): Response
+    public function index(Request $request, PermissionService $permissions): Response
     {
         $search = trim((string) $request->query('search', ''));
         $role = $request->query('role');
         $departmentId = $request->query('department_id');
         $status = $request->query('status');
+        $selectedHouseId = $request->session()->get('selected_house_id');
+        $houseInt = $selectedHouseId ? (int) $selectedHouseId : null;
 
         $users = User::query()
             ->with(['department:id,name', 'houses:id,name'])
@@ -69,10 +72,11 @@ class UserController extends Controller
             ],
             'departments' => Department::query()->orderBy('id')->get(['id', 'name']),
             'roles' => array_map(fn (UserRole $r) => ['value' => $r->value, 'label' => $r->label()], UserRole::cases()),
+            'canManage' => $permissions->hasEffectivePermission($request->user(), PermissionKey::ManageUsers, $houseInt),
         ]);
     }
 
-    public function create(): Response
+    public function create(Request $request): Response
     {
         return Inertia::render('Admin/EditUser', [
             'editUser' => null,
@@ -81,8 +85,9 @@ class UserController extends Controller
         ]);
     }
 
-    public function edit(User $user): Response
+    public function edit(Request $request, User $user): Response
     {
+        $this->assertCanMutateTargetUser($request, $user);
         $user->load('houses:id,name');
 
         return Inertia::render('Admin/EditUser', [
@@ -126,6 +131,10 @@ class UserController extends Controller
         ]);
 
         $role = UserRole::from($validated['role']);
+        if ($role === UserRole::SuperAdmin && ! $request->user()->isSuperAdmin()) {
+            abort(403, 'Only SuperAdmin can create SuperAdmin accounts.');
+        }
+
         $user = User::query()->create([
             'name' => $validated['name'],
             'phone' => $validated['phone'] ?? null,
@@ -160,6 +169,8 @@ class UserController extends Controller
 
     public function update(Request $request, User $user, AuditLogger $audit, PermissionService $permissions): RedirectResponse
     {
+        $this->assertCanMutateTargetUser($request, $user);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'phone' => ['nullable', 'string', new PhoneNumber()],
@@ -174,6 +185,9 @@ class UserController extends Controller
 
         $before = ['role' => $user->role->value, 'is_active' => $user->is_active];
         $role = UserRole::from($validated['role']);
+        if ($role === UserRole::SuperAdmin && ! $request->user()->isSuperAdmin()) {
+            abort(403, 'Only SuperAdmin can assign the SuperAdmin role.');
+        }
         $nextActive = (bool) ($validated['is_active'] ?? true);
 
         if ($this->isSelf($request, $user) && ! $nextActive) {
@@ -214,6 +228,8 @@ class UserController extends Controller
 
     public function toggleStatus(Request $request, User $user, AuditLogger $audit, PermissionService $permissions): RedirectResponse
     {
+        $this->assertCanMutateTargetUser($request, $user);
+
         $validated = $request->validate([
             'is_active' => ['nullable', 'boolean'],
         ]);
@@ -256,6 +272,8 @@ class UserController extends Controller
 
     public function destroy(Request $request, User $user, AuditLogger $audit, PermissionService $permissions): RedirectResponse
     {
+        $this->assertCanMutateTargetUser($request, $user);
+
         if ($this->isSelf($request, $user)) {
             return $this->backWithError('users.cannot_delete_self');
         }
@@ -283,6 +301,8 @@ class UserController extends Controller
 
     public function restore(Request $request, User $user, AuditLogger $audit, PermissionService $permissions): RedirectResponse
     {
+        $this->assertCanMutateTargetUser($request, $user);
+
         if (! $user->trashed()) {
             return $this->backWithSuccess('users.already_active', ['name' => $user->name]);
         }
@@ -309,6 +329,8 @@ class UserController extends Controller
 
     public function resetPassword(Request $request, User $user, AuditLogger $audit): RedirectResponse
     {
+        $this->assertCanMutateTargetUser($request, $user);
+
         $validated = $request->validate([
             'password' => ['required', 'string', Password::min(8)],
         ]);
@@ -326,6 +348,13 @@ class UserController extends Controller
         );
 
         return $this->backWithSuccess('users.password_reset', ['name' => $user->name]);
+    }
+
+    private function assertCanMutateTargetUser(Request $request, User $targetUser): void
+    {
+        if ($targetUser->isSuperAdmin() && ! $request->user()?->isSuperAdmin()) {
+            abort(403, 'Only SuperAdmin can modify SuperAdmin accounts.');
+        }
     }
 
     private function isSelf(Request $request, User $targetUser): bool
